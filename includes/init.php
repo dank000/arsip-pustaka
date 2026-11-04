@@ -1,0 +1,34 @@
+<?php
+// includes/init.php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+date_default_timezone_set('Asia/Jakarta');
+
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/functions.php';
+
+function current_user(): ?array {
+    return $_SESSION['user'] ?? null;
+}
+
+function is_logged_in(): bool {
+    return isset($_SESSION['user']) && !empty($_SESSION['user']['id']);
+}
+
+function require_login(): void {
+    if (!is_logged_in()) {
+        header('Location: login.php');
+        exit;
+    }
+}
+
+function require_role(array $allowed_roles): void {
+    require_login();
+    $user = current_user();
+    if (!in_array($user['role'], $allowed_roles, true)) {
+        http_response_code(403);
+        die('Akses ditolak: Hak akses (' . esc($user['role']) . ') tidak diizinkan membuka modul ini.');
+    }
+}

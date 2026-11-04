@@ -1,0 +1,93 @@
+<?php
+// partials/sidebar.php
+$current = isset($active) && is_string($active) ? $active : pathinfo($_SERVER['PHP_SELF'], PATHINFO_FILENAME);
+if (!function_exists('_is_active')) {
+    function _is_active($key, $current) { return $key === $current ? 'active' : ''; }
+}
+
+$logoUrl = get_school_logo();
+
+$userRole = current_user()['role'] ?? 'petugas';
+$roleBadge = [
+    'admin'   => ['label' => 'Administrator IT', 'class' => 'bg-info text-dark'],
+    'petugas' => ['label' => 'Petugas Pustaka', 'class' => 'bg-success'],
+    'kepala'  => ['label' => 'Kepala Pustaka', 'class' => 'bg-warning text-dark'],
+][$userRole] ?? ['label' => 'User', 'class' => 'bg-secondary'];
+?>
+<div class="sidebar" id="appSidebar">
+  <div class="sidebar-header p-3 border-bottom border-secondary border-opacity-25 d-flex align-items-center">
+    <?php if ($logoUrl): ?>
+      <img src="<?php echo esc($logoUrl); ?>" alt="Logo SMPN 3" class="me-3" style="height:56px;width:56px;object-fit:contain;">
+    <?php else: ?>
+      <div class="rounded-3 bg-primary text-white d-flex align-items-center justify-content-center me-3" style="height:52px;width:52px;flex-shrink:0;">
+        <i class="fa fa-book-open"></i>
+      </div>
+    <?php endif; ?>
+    <div>
+      <h6 class="fw-bold mb-0 text-white">ARSIP PUSTAKA</h6>
+      <small class="text-info d-block" style="font-size:0.74rem;">SMPN 3 GUNUNGSINDUR</small>
+      <span class="badge <?php echo $roleBadge['class']; ?> mt-1" style="font-size:0.68rem;">
+        <?php echo esc($roleBadge['label']); ?>
+      </span>
+    </div>
+  </div>
+
+  <div class="list-group list-group-flush flex-grow-1 py-2">
+    <div class="px-3 py-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Menu Utama</div>
+    <a href="dashboard.php" class="list-group-item list-group-item-action <?php echo _is_active('dashboard', $current); ?>">
+      <i class="fa fa-compass sidebar-icon"></i> Portal & Dashboard
+    </a>
+
+    <?php if (in_array($userRole, ['admin', 'petugas'], true)): ?>
+    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Modul Inti Skripsi</div>
+    <a href="scan_ocr.php" class="list-group-item list-group-item-action <?php echo _is_active('scan_ocr', $current); ?>">
+      <i class="fa fa-camera-retro sidebar-icon"></i> Scan OCR & Levenshtein
+    </a>
+    <a href="kamus_master.php" class="list-group-item list-group-item-action <?php echo _is_active('kamus_master', $current); ?>">
+      <i class="fa fa-spell-check sidebar-icon"></i> Kamus Kata Master
+    </a>
+    <?php endif; ?>
+
+    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Koleksi & Laporan</div>
+    <a href="arsip_buku.php" class="list-group-item list-group-item-action <?php echo _is_active('arsip_buku', $current); ?>">
+      <i class="fa fa-book-atlas sidebar-icon"></i> Data Arsip Buku Induk
+    </a>
+    <a href="laporan.php" class="list-group-item list-group-item-action <?php echo _is_active('laporan', $current); ?>">
+      <i class="fa fa-flask sidebar-icon"></i> Laporan & Uji Bab 4
+    </a>
+  </div>
+
+  <div class="p-3 border-top border-secondary border-opacity-25">
+    <button class="btn btn-outline-light btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#logoutModal">
+      <i class="fa fa-sign-out-alt me-1"></i> Keluar Sesi
+    </button>
+  </div>
+</div>
+
+<style>
+  #appSidebar .list-group-item {
+    background: transparent;
+    color: #cbd5e1;
+    border: none;
+    padding: 0.65rem 1.25rem;
+    font-size: 0.88rem;
+  }
+  #appSidebar .sidebar-icon {
+    width: 24px;
+    text-align: center;
+    margin-right: 8px;
+    color: #64748b;
+  }
+  #appSidebar .list-group-item:hover {
+    background: rgba(255,255,255,0.06);
+    color: #ffffff;
+  }
+  #appSidebar .list-group-item.active {
+    background: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+  }
+  #appSidebar .list-group-item.active .sidebar-icon {
+    color: #ffffff !important;
+  }
+</style>
