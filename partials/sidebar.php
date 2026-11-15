@@ -48,13 +48,26 @@ $roleBadge = [
     </a>
     <?php endif; ?>
 
-    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Koleksi & Laporan</div>
+    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Koleksi & Sirkulasi</div>
     <a href="arsip_buku.php" class="list-group-item list-group-item-action <?php echo _is_active('arsip_buku', $current); ?>">
       <i class="fa fa-book-atlas sidebar-icon"></i> Data Arsip Buku Induk
+    </a>
+    <a href="sirkulasi.php" class="list-group-item list-group-item-action <?php echo _is_active('sirkulasi', $current); ?>">
+      <i class="fa fa-hand-holding-hand sidebar-icon"></i> Sirkulasi Peminjaman
     </a>
     <a href="laporan.php" class="list-group-item list-group-item-action <?php echo _is_active('laporan', $current); ?>">
       <i class="fa fa-flask sidebar-icon"></i> Laporan & Uji Bab 4
     </a>
+
+    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Sistem & Publik</div>
+    <a href="index.php" target="_blank" class="list-group-item list-group-item-action">
+      <i class="fa fa-globe sidebar-icon"></i> Katalog Publik (OPAC)
+    </a>
+    <?php if ($userRole === 'admin'): ?>
+    <a href="pengaturan.php" class="list-group-item list-group-item-action <?php echo _is_active('pengaturan', $current); ?>">
+      <i class="fa fa-sliders sidebar-icon"></i> Pengaturan & Akun
+    </a>
+    <?php endif; ?>
   </div>
 
   <div class="p-3 border-top border-secondary border-opacity-25">

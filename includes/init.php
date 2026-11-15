@@ -4,6 +4,11 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// Muat autoloader Composer untuk PhpSpreadsheet
+if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
+    require_once __DIR__ . '/../vendor/autoload.php';
+}
+
 date_default_timezone_set('Asia/Jakarta');
 
 require_once __DIR__ . '/../config/database.php';

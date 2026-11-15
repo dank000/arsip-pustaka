@@ -26,6 +26,9 @@ include __DIR__ . '/partials/sidebar.php';
       <span class="text-muted small ms-2 d-none d-md-inline">| Studi Kasus: SMP Negeri 3 Gunungsindur</span>
     </div>
     <div class="d-flex align-items-center gap-3">
+      <a href="index.php" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+        <i class="fa fa-globe me-1"></i> Lihat Portal Publik
+      </a>
       <span class="small">Halo, <strong><?php echo esc(current_user()['fullname']); ?></strong></span>
     </div>
   </nav>
@@ -69,7 +72,10 @@ include __DIR__ . '/partials/sidebar.php';
           <i class="fa fa-book card-stat-icon text-info"></i>
           <h6 class="text-muted small mb-1">Total Arsip Buku Induk</h6>
           <h3 class="fw-bold mb-0"><?php echo number_format($stats['total_archives']); ?></h3>
-          <small class="text-success"><i class="fa fa-check-circle me-1"></i> Tersimpan di MySQL</small>
+          <small class="text-success">
+            <i class="fa fa-layer-group me-1"></i> <?php echo number_format($stats['total_exemplar']); ?> eks
+            (<?php echo number_format($stats['active_loans'] ?? 0); ?> dipinjam)
+          </small>
         </div>
       </div>
       <div class="col-md-3">
@@ -77,7 +83,7 @@ include __DIR__ . '/partials/sidebar.php';
           <i class="fa fa-file-image card-stat-icon text-warning"></i>
           <h6 class="text-muted small mb-1">Arsip Hasil Scan OCR</h6>
           <h3 class="fw-bold mb-0"><?php echo number_format($stats['digitized_scan']); ?></h3>
-          <small class="text-muted">Memiliki citra fisik asli</small>
+          <small class="text-muted">Dari <?php echo number_format($stats['total_archives']); ?> koleksi terdaftar</small>
         </div>
       </div>
       <div class="col-md-3">
@@ -92,8 +98,8 @@ include __DIR__ . '/partials/sidebar.php';
         <div class="card shadow-sm p-3">
           <i class="fa fa-chart-line card-stat-icon text-success"></i>
           <h6 class="text-muted small mb-1">Rata-rata Similarity OCR</h6>
-          <h3 class="fw-bold mb-0"><?php echo esc((string)$stats['avg_accuracy']); ?>%</h3>
-          <small class="text-muted">Akurasi pengujian Bab 4</small>
+          <h3 class="fw-bold mb-0"><?php echo number_format((float)$stats['avg_accuracy'], 2); ?>%</h3>
+          <small class="text-muted">Dari <?php echo number_format($stats['total_logs']); ?> riwayat uji OCR</small>
         </div>
       </div>
     </div>
