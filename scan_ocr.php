@@ -33,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan_arsip'])) {
             $archive_code, $no_induk, $call_number, $dewey_no, $title, $author, $publisher, $publish_location, $publish_year,
             $category, $total_count, $total_count, $scan_image_path, $ocr_raw_text, $ocr_corrected, $avg_similarity, $userId, $userId
         ]);
+        $newArchiveId = (int)$pdo->lastInsertId();
 
         // Auto-Learn: Masukkan kosakata judul & penerbit yang sudah valid ke Kamus Master
         if (!empty($_POST['auto_learn'])) {
@@ -53,8 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan_arsip'])) {
             }
         }
 
-        $newArchiveId = (int)$pdo->lastInsertId();
-        if ($scan_image_path !== '') {
+        if ($scan_image_path !== '' && $newArchiveId > 0) {
             $pdo->prepare("UPDATE ocr_levenshtein_logs SET archive_id = ? WHERE image_path = ?")
                 ->execute([$newArchiveId, $scan_image_path]);
         }
@@ -117,7 +117,7 @@ include __DIR__ . '/partials/sidebar.php';
                 <label class="form-label small fw-semibold">Teks Simulasi OCR (Opsional)</label>
                 <textarea class="form-control form-control-sm" id="customRawText" rows="4" placeholder="Kosongkan untuk memakai sampel buku induk acak, atau ketik teks dengan ejaan typo di sini (contoh:&#10;No Induk: 00415/PUST/2026&#10;Judul Buku: Ensiklopedi Sejrah Nusntara&#10;Pengarang: Moh. Yamin&#10;Penerbit: Erlanga&#10;Kota Terbit: Jakrta&#10;Tahun: 2025)"></textarea>
                 <div class="form-text text-muted mt-1" style="font-size:0.7rem; line-height: 1.2;">
-                  Memudahkan pengujian langsung rumus Levenshtein Distance pada saat sidang skripsi.
+                  Gunakan mode ini untuk menguji koreksi ejaan Levenshtein Distance secara manual.
                 </div>
               </div>
               <div class="d-grid">
@@ -164,7 +164,7 @@ include __DIR__ . '/partials/sidebar.php';
               </div>
 
               <!-- Matriks Data Bab 4 -->
-              <h6 class="fw-bold mb-3 border-bottom pb-2" style="font-size: 0.9rem;">Matriks Pengujian Jarak Edit (Bab 4)</h6>
+              <h6 class="fw-bold mb-3 border-bottom pb-2" style="font-size: 0.9rem;">Ringkasan & Matriks Koreksi Ejaan</h6>
               <div class="row g-2 mb-3">
                 <div class="col-3">
                   <div class="border rounded p-2 text-center bg-light">

@@ -198,7 +198,7 @@ $theme = get_setting('theme', 'light');
                 $coverIcon     = 'fa-feather-pointed';
             } elseif ($jenisBuku === 'Referensi') {
                 $coverGradient = 'linear-gradient(135deg, #d97706, #b45309)';
-                $coverIcon     = 'fa-Atlas';
+                $coverIcon     = 'fa-book-atlas';
             }
 
             $hasImage = !empty($b['scan_image_path']) && file_exists(__DIR__ . '/' . $b['scan_image_path']);

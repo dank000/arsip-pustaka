@@ -1,6 +1,6 @@
 <?php
-session_start();
-require_once 'includes/init.php';
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
 // Pastikan PhpSpreadsheet sudah diload
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -78,11 +78,11 @@ if ($type === 'arsip') {
     }
 
 } elseif ($type === 'uji') {
-    $filename = "Matriks_Uji_Bab4_" . date('Ymd_His') . ".xlsx";
+    $filename = "Laporan_Akurasi_OCR_" . date('Ymd_His') . ".xlsx";
     
     // Judul Laporan
     $sheet->setCellValue('A1', 'MATRIKS PENGUJIAN ALGORITMA LEVENSHTEIN DISTANCE');
-    $sheet->setCellValue('A2', 'SKRIPSI DIGITALISASI ARSIP (BAB 4)');
+    $sheet->setCellValue('A2', 'SMP NEGERI 3 GUNUNGSINDUR');
     $sheet->mergeCells('A1:I1');
     $sheet->mergeCells('A2:I2');
     $sheet->getStyle('A1:A2')->getFont()->setBold(true)->setSize(14);

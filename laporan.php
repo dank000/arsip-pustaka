@@ -50,7 +50,7 @@ try {
     $error_data = "Beberapa tabel belum tersedia atau terjadi kesalahan: " . $e->getMessage();
 }
 
-$pageTitle = 'Laporan & Uji Bab 4 - Arsip Pustaka';
+$pageTitle = 'Laporan & Rekapitulasi - Arsip Pustaka';
 require_once 'partials/header.php';
 require_once 'partials/sidebar.php';
 ?>
@@ -75,7 +75,7 @@ require_once 'partials/sidebar.php';
 <main id="main" class="main-content p-4">
     <div class="container-fluid no-print">
         <h2 class="text-maroon mb-1"><i class="bi bi-file-earmark-bar-graph"></i> Laporan & Pengujian Sistem</h2>
-        <p class="text-muted mb-4">Modul cetak data inventaris BPKAD dan matriks pengujian Bab 4 Skripsi.</p>
+        <p class="text-muted mb-4">Modul cetak data inventaris perpustakaan dan riwayat akurasi koreksi OCR.</p>
 
         <?php if (isset($error_data)): ?>
             <div class="alert alert-warning">
@@ -129,7 +129,7 @@ require_once 'partials/sidebar.php';
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link fw-bold text-muted border-0 bg-transparent" id="uji-tab" data-bs-toggle="tab" data-bs-target="#uji" type="button" role="tab" aria-selected="false" onclick="changeTabStyle(this)">
-                    Matriks Uji Levenshtein (Bab 4)
+                    Riwayat & Akurasi OCR (Levenshtein)
                 </button>
             </li>
         </ul>
@@ -198,7 +198,7 @@ require_once 'partials/sidebar.php';
                 <!-- Header khusus saat di print -->
                 <div class="print-header">
                     <h4>MATRIKS PENGUJIAN ALGORITMA LEVENSHTEIN DISTANCE</h4>
-                    <h5>SKRIPSI DIGITALISASI ARSIP (BAB 4)</h5>
+                    <h5>SMP NEGERI 3 GUNUNGSINDUR</h5>
                     <p>Dicetak pada: <?= date('d-m-Y H:i'); ?></p>
                     <hr>
                 </div>

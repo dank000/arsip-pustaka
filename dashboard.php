@@ -161,19 +161,19 @@ include __DIR__ . '/partials/sidebar.php';
     <div class="row g-4">
       <div class="col-lg-8">
         <div class="card shadow-sm p-4 h-100">
-          <div class="d-flex justify-content-between align-items-center mb-3">
+          <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
             <h5 class="fw-bold mb-0"><i class="fa fa-history text-primary me-2"></i> Riwayat Ekstraksi OCR & Koreksi Levenshtein Terakhir</h5>
-            <a href="laporan.php" class="btn btn-sm btn-outline-primary">Lihat Detail Bab 4</a>
+            <a href="laporan.php" class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0">Lihat Semua Riwayat</a>
           </div>
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
-              <thead class="table-light">
+              <thead class="table-light align-middle">
                 <tr>
-                  <th>Waktu</th>
+                  <th class="text-nowrap">Waktu</th>
                   <th>Teks Mentah (OCR)</th>
-                  <th>Hasil Koreksi Levenshtein</th>
-                  <th class="text-center">Jarak Rata2</th>
-                  <th class="text-center">Similarity</th>
+                  <th>Hasil Koreksi</th>
+                  <th class="text-center text-nowrap">Jarak Rata2</th>
+                  <th class="text-center text-nowrap">Similarity</th>
                 </tr>
               </thead>
               <tbody>
@@ -210,7 +210,7 @@ include __DIR__ . '/partials/sidebar.php';
             <li class="mb-1">Unggah / foto lembaran buku induk tulisan tangan.</li>
             <li class="mb-1">Ekstraksi otomatis karakter via <strong>Google Cloud Vision API</strong>.</li>
             <li class="mb-1">Normalisasi dan koreksi ejaan kata <em>typo</em> menggunakan <strong>Algoritma Levenshtein Distance</strong>.</li>
-            <li>Simpan ke Katalog Arsip & cetak matriks pengujian Bab 4.</li>
+            <li>Simpan ke Katalog Arsip & cetak laporan inventaris perpustakaan.</li>
           </ol>
         </div>
       </div>

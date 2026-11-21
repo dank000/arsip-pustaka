@@ -1,5 +1,5 @@
 <?php
-// pengaturan.php - Pengaturan Parameter Skripsi (OCR & Levenshtein) & Manajemen Akun
+// pengaturan.php - Pengaturan Parameter (OCR & Levenshtein) & Manajemen Akun
 require_once __DIR__ . '/includes/init.php';
 require_role(['admin']);
 
@@ -145,10 +145,10 @@ include __DIR__ . '/partials/sidebar.php';
     <?php endif; ?>
 
     <div class="row g-4">
-      <!-- Kolom Kiri: Parameter Sistem & Algoritma Skripsi -->
+      <!-- Kolom Kiri: Parameter Sistem & Algoritma -->
       <div class="col-lg-5">
         <div class="card shadow-sm p-4 h-100">
-          <h5 class="fw-bold mb-1"><i class="fa fa-sliders text-primary me-2"></i> Parameter Penelitian & Sistem</h5>
+          <h5 class="fw-bold mb-1"><i class="fa fa-sliders text-primary me-2"></i> Parameter OCR & Sistem</h5>
           <p class="small text-muted mb-3">Konfigurasi ambang batas (threshold) algoritma Levenshtein Distance, Cloud Vision API, dan tampilan aplikasi.</p>
 
           <form method="post">
@@ -183,7 +183,7 @@ include __DIR__ . '/partials/sidebar.php';
                 <span class="input-group-text small">Karakter</span>
               </div>
               <small class="text-muted d-block mt-1" style="font-size:0.76rem;">
-                Rekomendasi Skripsi: <strong>2 atau 3</strong>. Jika jarak edit kata hasil OCR terhadap Kamus Master &le; nilai ini, kata akan dikoreksi otomatis.
+                Rekomendasi Sistem: <strong>2 atau 3</strong>. Jika jarak edit kata hasil OCR terhadap Kamus Master &le; nilai ini, kata akan dikoreksi otomatis.
               </small>
             </div>
 
@@ -253,13 +253,9 @@ include __DIR__ . '/partials/sidebar.php';
                           <i class="fa fa-pen-to-square"></i>
                         </button>
                         <?php if ((int)$u['id'] !== (int)current_user()['id']): ?>
-                          <form method="post" onsubmit="return confirm('Hapus akun pengguna ini secara permanen?');">
-                            <input type="hidden" name="action" value="delete_user">
-                            <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
-                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus Akun">
-                              <i class="fa fa-trash"></i>
-                            </button>
-                          </form>
+                          <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalHapusUser<?php echo (int)$u['id']; ?>" title="Hapus Akun">
+                            <i class="fa fa-trash"></i>
+                          </button>
                         <?php endif; ?>
                       </div>
                     </td>
@@ -317,6 +313,26 @@ include __DIR__ . '/partials/sidebar.php';
     </form>
   </div>
 </div>
+
+<?php if ((int)$u['id'] !== (int)current_user()['id']): ?>
+<div class="modal fade" id="modalHapusUser<?php echo (int)$u['id']; ?>" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <form method="post" class="modal-content border-0 shadow">
+      <input type="hidden" name="action" value="delete_user">
+      <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
+      <div class="modal-body text-center p-4">
+        <i class="fa fa-user-xmark fa-3x text-danger mb-3"></i>
+        <h6 class="fw-bold mb-2">Hapus Akun?</h6>
+        <p class="small text-muted mb-3">Akun <strong><?php echo esc($u['fullname']); ?></strong> (<code><?php echo esc($u['username']); ?></code>) akan dihapus permanen.</p>
+        <div class="d-flex justify-content-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Batal</button>
+          <button type="submit" class="btn btn-danger btn-sm px-3 fw-semibold"><i class="fa fa-trash me-1"></i> Ya, Hapus</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
 <?php endforeach; ?>
 
 <!-- Modal Tambah Pengguna Baru -->

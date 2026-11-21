@@ -60,7 +60,7 @@ if ($type === 'arsip') {
     $stmt = db()->query("SELECT * FROM ocr_levenshtein_logs ORDER BY created_at DESC");
     $ujiData = $stmt->fetchAll();
     
-    echo '<h3 style="text-align:center;">MATRIKS PENGUJIAN ALGORITMA LEVENSHTEIN DISTANCE<br>SKRIPSI DIGITALISASI ARSIP (BAB 4)</h3>';
+    echo '<h3 style="text-align:center;">MATRIKS PENGUJIAN ALGORITMA LEVENSHTEIN DISTANCE<br>DIGITALISASI ARSIP</h3>';
     echo '<table border="1" cellpadding="5">';
     echo '<thead style="background-color: #0d6efd; color: #ffffff;">
             <tr>

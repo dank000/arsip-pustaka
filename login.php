@@ -156,7 +156,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </script>
 
     <div class="mt-4 pt-3 border-top text-center">
-      <small class="text-muted d-block mb-1">Akun Pengujian Sidang Skripsi (Password: <code>admin123</code>):</small>
+      <small class="text-muted d-block mb-1">Akun Admin (Password: <code>admin123</code>):</small>
       <span class="badge bg-light text-dark border me-1">admin</span>
       <span class="badge bg-light text-dark border me-1">petugas</span>
       <span class="badge bg-light text-dark border">kepala</span>

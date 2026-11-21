@@ -78,14 +78,18 @@ $schoolName = get_setting('school_name', 'SMP Negeri 3 Gunungsindur');
       <?php foreach ($books as $b): ?>
         <?php
           $ddc = $b['dewey_no'] ?: '000';
-          $authorCode = strtoupper(substr(preg_replace('/[^a-zA-Z]/', '', $b['author'] ?: 'AAA'), 0, 3));
-          $titleCode  = strtolower(substr(preg_replace('/[^a-zA-Z]/', '', $b['title'] ?: 'a'), 0, 1));
+          $cleanAuthor = preg_replace('/[^a-zA-Z]/', '', $b['author'] ?? '');
+          $authorCode  = strtoupper(substr($cleanAuthor !== '' ? $cleanAuthor : 'PUS', 0, 3));
+          $cleanTitle  = preg_replace('/[^a-zA-Z]/', '', $b['title'] ?? '');
+          $titleCode   = strtolower(substr($cleanTitle !== '' ? $cleanTitle : 'a', 0, 1));
         ?>
         <div class="spine-label">
           <div class="spine-header">PERPUSTAKAAN <?php echo esc($schoolName); ?></div>
           <div class="spine-body">
             <?php if (!empty($b['call_number'])): ?>
-              <div class="call-line"><?php echo nl2br(esc($b['call_number'])); ?></div>
+              <?php foreach (preg_split('/[\s\r\n]+/', trim($b['call_number'])) as $line): ?>
+                <div class="call-line"><?php echo esc($line); ?></div>
+              <?php endforeach; ?>
             <?php else: ?>
               <div class="call-line"><?php echo esc($ddc); ?></div>
               <div class="call-line"><?php echo esc($authorCode); ?></div>

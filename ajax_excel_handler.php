@@ -7,6 +7,9 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
+use PhpOffice\PhpSpreadsheet\Style\Protection;
 
 $pdo = db();
 $action = $_REQUEST['action'] ?? '';
@@ -51,62 +54,69 @@ if ($action === 'search_members') {
     exit;
 }
 
-// 3. DOWNLOAD TEMPLATE / DATA BUKU (.XLSX)
+// 3. DOWNLOAD TEMPLATE MURNI DATA BUKU (.XLSX)
 if ($action === 'export_books_xlsx') {
     $spreadsheet = new Spreadsheet();
     $sheet = $spreadsheet->getActiveSheet();
-    $sheet->setTitle('Data Arsip Buku');
+    $sheet->setTitle('Template Buku');
 
+    // Baris 1: Banner Petunjuk Kuning (Gaya Template Jeopardy)
+    $sheet->mergeCells('A1:M1');
+    $sheet->setCellValue('A1', '⚠ PENTING: Jangan ubah Baris 1–2. Baris 3 hanya contoh (otomatis dilewati sistem). Isi data buku mulai dari Baris 4!');
+    $sheet->getStyle('A1:M1')->getFont()->setBold(true)->getColor()->setARGB('FF991B1B');
+    $sheet->getStyle('A1:M1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFEF3C7');
+    $sheet->getStyle('A1:M1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+    $sheet->getRowDimension(1)->setRowHeight(26);
+
+    // Baris 2: Header Gelap
     $headers = [
-        'A1' => 'No Induk',
-        'B1' => 'Judul Buku',
-        'C1' => 'Jenis Buku (Buku Paket Siswa / Buku Guru / Buku Non-Pelajaran / Referensi)',
-        'D1' => 'Pengarang',
-        'E1' => 'Penerbit',
-        'F1' => 'Kota Terbit',
-        'G1' => 'Tahun Terbit',
-        'H1' => 'Kode DDC',
-        'I1' => 'Nomor Panggil',
-        'J1' => 'ISBN',
-        'K1' => 'Total Buku',
-        'L1' => 'Stok Tersedia'
+        'A2' => 'No Induk',
+        'B2' => 'Judul Buku',
+        'C2' => 'Jenis Buku (Buku Paket / Referensi / Fiksi / Koleksi Umum)',
+        'D2' => 'Pengarang',
+        'E2' => 'Penerbit',
+        'F2' => 'Kota Terbit',
+        'G2' => 'Tahun Terbit',
+        'H2' => 'Kode DDC',
+        'I2' => 'Nomor Panggil',
+        'J2' => 'ISBN',
+        'K2' => 'Total Buku',
+        'L2' => 'Stok Tersedia',
+        'M2' => 'Tgl / Tahun Datang (Opsional: YYYY-MM-DD atau YYYY)'
     ];
     foreach ($headers as $cell => $val) {
         $sheet->setCellValue($cell, $val);
     }
-    $sheet->getStyle('A1:L1')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
-    $sheet->getStyle('A1:L1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF1E3A8A');
+    $sheet->getStyle('A2:M2')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+    $sheet->getStyle('A2:M2')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF0F172A');
+    $sheet->getStyle('A2:M2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+    $sheet->getRowDimension(2)->setRowHeight(28);
 
-    $books = $pdo->query("SELECT * FROM archives ORDER BY id ASC")->fetchAll();
-    $rowNum = 2;
-    if (empty($books)) {
-        // Berikan 1 baris contoh jika tabel masih kosong
-        $sheet->fromArray(['00145/PUST/2026', 'Bahasa Sunda Gapura Basa Kelas 8', 'Buku Paket Siswa', 'tim MGMP', 'Erlangga', 'Bandung', '2025', '400', '400 TIM b', '978-602-01', 35, 35], null, 'A2');
-    } else {
-        foreach ($books as $b) {
-            $sheet->fromArray([
-                $b['no_induk'],
-                $b['title'],
-                $b['category'] ?: 'Buku Paket Siswa',
-                $b['author'],
-                $b['publisher'],
-                $b['publish_location'],
-                $b['publish_year'],
-                $b['dewey_no'],
-                $b['call_number'],
-                $b['isbn'],
-                (int)$b['total_count'],
-                (int)$b['available_stock']
-            ], null, 'A' . $rowNum++);
-        }
+    // Baris 3: Baris Contoh (Italic)
+    $sheet->fromArray([
+        '00145/PUST/2026', 'Bahasa Sunda Gapura Basa Kelas 8', 'Buku Paket',
+        'Tim MGMP', 'Erlangga', 'Bandung', '2025', '400', '400 TIM b',
+        '978-602-01', 35, 35, '2026-07-15'
+    ], null, 'A3');
+    $sheet->getStyle('A3:M3')->getFont()->setItalic(true)->getColor()->setARGB('FF64748B');
+    $sheet->getStyle('A3:M3')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF8FAFC');
+
+    // Format Text untuk No Induk, Tahun, DDC, ISBN, Tanggal Datang
+    foreach (['A', 'G', 'H', 'J', 'M'] as $colText) {
+        $sheet->getStyle($colText . '3:' . $colText . '500')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
     }
-
-    foreach (range('A', 'L') as $col) {
+    foreach (range('A', 'M') as $col) {
         $sheet->getColumnDimension($col)->setAutoSize(true);
     }
 
+    // Freeze Panes (Baris 1-3 tetap terlihat saat scroll) & Strict Protection
+    $sheet->freezePane('A4');
+    $sheet->getProtection()->setSheet(true);
+    $sheet->getProtection()->setPassword('smpn3gs');
+    $sheet->getStyle('A4:M1000')->getProtection()->setLocked(Protection::PROTECTION_UNPROTECTED);
+
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="Template_Data_Buku_SMPN3GS_' . date('Ymd') . '.xlsx"');
+    header('Content-Disposition: attachment; filename="Template_Input_Buku_SMPN3GS.xlsx"');
     header('Cache-Control: max-age=0');
     $writer = new Xlsx($spreadsheet);
     $writer->save('php://output');
@@ -126,33 +136,43 @@ if ($action === 'import_books_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $userId = current_user()['id'] ?? null;
 
         $stmtCheck = $pdo->prepare("SELECT id FROM archives WHERE no_induk = ? LIMIT 1");
-        $stmtUpd   = $pdo->prepare("UPDATE archives SET title=?, category=?, author=?, publisher=?, publish_location=?, publish_year=?, dewey_no=?, call_number=?, isbn=?, total_count=?, available_stock=? WHERE id=?");
-        $stmtIns   = $pdo->prepare("INSERT INTO archives (archive_code, no_induk, title, category, author, publisher, publish_location, publish_year, dewey_no, call_number, isbn, total_count, available_stock, digitized_by, verified_by, verification_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')");
+        $stmtUpd   = $pdo->prepare("UPDATE archives SET title=?, category=?, author=?, publisher=?, publish_location=?, publish_year=?, dewey_no=?, call_number=?, isbn=?, total_count=?, available_stock=?, created_at=? WHERE id=?");
+        $stmtIns   = $pdo->prepare("INSERT INTO archives (archive_code, no_induk, title, category, author, publisher, publish_location, publish_year, dewey_no, call_number, isbn, total_count, available_stock, digitized_by, verified_by, verification_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi', ?)");
 
         foreach ($rows as $idx => $r) {
-            if ($idx === 0) continue; // Lewati baris header
+            if ($idx < 3) continue; // Lewati Baris 1 (Banner), Baris 2 (Header), Baris 3 (Contoh)
             $no_induk = trim((string)($r[0] ?? ''));
             $title    = trim((string)($r[1] ?? ''));
             if ($no_induk === '' || $title === '') continue;
 
-            $category = trim((string)($r[2] ?? 'Buku Paket Siswa')) ?: 'Buku Paket Siswa';
-            $author   = trim((string)($r[3] ?? '-'));
-            $pub      = trim((string)($r[4] ?? '-'));
+            $category = trim((string)($r[2] ?? 'Koleksi Umum')) ?: 'Koleksi Umum';
+            $author   = trim((string)($r[3] ?? '-')) ?: '-';
+            $pub      = trim((string)($r[4] ?? '-')) ?: '-';
             $loc      = trim((string)($r[5] ?? ''));
-            $year     = trim((string)($r[6] ?? date('Y')));
+            $year     = trim((string)($r[6] ?? date('Y'))) ?: date('Y');
             $ddc      = trim((string)($r[7] ?? ''));
             $call     = trim((string)($r[8] ?? ''));
             $isbn     = trim((string)($r[9] ?? ''));
             $total    = max(1, (int)($r[10] ?? 1));
             $avail    = isset($r[11]) && $r[11] !== '' ? max(0, min($total, (int)$r[11])) : $total;
 
+            // Parse Tanggal / Tahun Datang Buku (Kolom M -> masuk ke created_at)
+            $rawDate = trim((string)($r[12] ?? ''));
+            if (preg_match('/^\d{4}$/', $rawDate)) {
+                $createdAt = $rawDate . '-01-01 08:00:00';
+            } elseif ($rawDate !== '' && strtotime($rawDate) !== false) {
+                $createdAt = date('Y-m-d H:i:s', strtotime($rawDate));
+            } else {
+                $createdAt = date('Y-m-d H:i:s');
+            }
+
             $stmtCheck->execute([$no_induk]);
             $existingId = $stmtCheck->fetchColumn();
             if ($existingId) {
-                $stmtUpd->execute([$title, $category, $author, $pub, $loc, $year, $ddc, $call, $isbn, $total, $avail, $existingId]);
+                $stmtUpd->execute([$title, $category, $author, $pub, $loc, $year, $ddc, $call, $isbn, $total, $avail, $createdAt, $existingId]);
             } else {
                 $code = generate_archive_code($pdo) . '-' . substr(uniqid(), -3);
-                $stmtIns->execute([$code, $no_induk, $title, $category, $author, $pub, $loc, $year, $ddc, $call, $isbn, $total, $avail, $userId, $userId]);
+                $stmtIns->execute([$code, $no_induk, $title, $category, $author, $pub, $loc, $year, $ddc, $call, $isbn, $total, $avail, $userId, $userId, $createdAt]);
             }
             $imported++;
         }
@@ -164,43 +184,62 @@ if ($action === 'import_books_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// 5. DOWNLOAD TEMPLATE / DATA SISWA & GURU TU (.XLSX)
+// 5. DOWNLOAD TEMPLATE MURNI DATA ANGGOTA (.XLSX) - 4 KOLOM RINGKAS
 if ($action === 'export_members_xlsx') {
     $spreadsheet = new Spreadsheet();
     $sheet = $spreadsheet->getActiveSheet();
-    $sheet->setTitle('Data Siswa & Guru');
+    $sheet->setTitle('Template Anggota');
 
+    // Baris 1: Banner Petunjuk Kuning
+    $sheet->mergeCells('A1:D1');
+    $sheet->setCellValue('A1', '⚠ PENTING: Jangan ubah Baris 1–4. Isi data mulai Baris 5. Kolom NIS/NISN/NIP boleh dikosongkan (sistem buat kode otomatis) atau diisi kode urut (misal: HON-01).');
+    $sheet->getStyle('A1:D1')->getFont()->setBold(true)->getColor()->setARGB('FF991B1B');
+    $sheet->getStyle('A1:D1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFEF3C7');
+    $sheet->getStyle('A1:D1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+    $sheet->getRowDimension(1)->setRowHeight(26);
+
+    // Baris 2: Header Gelap
     $headers = [
-        'A1' => 'NIS / NIP (Wajib & Unik)',
-        'B1' => 'NISN (Opsional)',
-        'C1' => 'Nama Lengkap Siswa / Guru',
-        'D1' => 'Kategori (Siswa / Guru)',
-        'E1' => 'Kelas / Jabatan (Contoh: Kelas 8.3)'
+        'A2' => 'NIS / NISN / NIP / Kode Unik (Opsional)',
+        'B2' => 'Nama Lengkap (Wajib)',
+        'C2' => 'Kategori (Siswa / Guru)',
+        'D2' => 'Kelas / Jabatan (Contoh: Kelas 7.1 / Staf TU)'
     ];
     foreach ($headers as $cell => $val) {
         $sheet->setCellValue($cell, $val);
     }
-    $sheet->getStyle('A1:E1')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
-    $sheet->getStyle('A1:E1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF0F766E');
+    $sheet->getStyle('A2:D2')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+    $sheet->getStyle('A2:D2')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF0F172A');
+    $sheet->getStyle('A2:D2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+    $sheet->getRowDimension(2)->setRowHeight(28);
 
-    $members = $pdo->query("SELECT * FROM members ORDER BY member_type, class_name, fullname ASC")->fetchAll();
-    $rowNum = 2;
-    foreach ($members as $m) {
-        $sheet->fromArray([$m['nis_nip'], $m['nisn'], $m['fullname'], $m['member_type'], $m['class_name']], null, 'A' . $rowNum++);
-    }
-    foreach (range('A', 'E') as $col) {
+    // Baris 3 & 4: Contoh Siswa & Guru/Staf Honor (Italic)
+    $sheet->fromArray(['242507001', 'Contoh: Ahmad Fauzan Ramadhan', 'Siswa', 'Kelas 8.1'], null, 'A3');
+    $sheet->fromArray(['HON-01', 'Contoh: Gabriel Othmar Danken Saskara', 'Guru', 'Staf Tata Usaha'], null, 'A4');
+    $sheet->getStyle('A3:D4')->getFont()->setItalic(true)->getColor()->setARGB('FF64748B');
+    $sheet->getStyle('A3:D4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF8FAFC');
+
+    // Format Text (@) pada Kolom A agar angka panjang tidak jadi 1,99E+11
+    $sheet->getStyle('A3:A1000')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+    foreach (range('A', 'D') as $col) {
         $sheet->getColumnDimension($col)->setAutoSize(true);
     }
 
+    // Freeze Panes & Strict Protection
+    $sheet->freezePane('A5');
+    $sheet->getProtection()->setSheet(true);
+    $sheet->getProtection()->setPassword('smpn3gs');
+    $sheet->getStyle('A5:D1000')->getProtection()->setLocked(Protection::PROTECTION_UNPROTECTED);
+
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="Data_Anggota_TU_SMPN3GS_' . date('Ymd') . '.xlsx"');
+    header('Content-Disposition: attachment; filename="Template_Input_Anggota_SMPN3GS.xlsx"');
     header('Cache-Control: max-age=0');
     $writer = new Xlsx($spreadsheet);
     $writer->save('php://output');
     exit;
 }
 
-// 6. UPLOAD / IMPORT MASSAL DATA SISWA & GURU TU (.XLSX)
+// 6. UPLOAD / IMPORT MASSAL DATA ANGGOTA (.XLSX)
 if ($action === 'import_members_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!isset($_FILES['member_excel']) || $_FILES['member_excel']['error'] !== UPLOAD_ERR_OK) {
         header('Location: sirkulasi.php?msg=member_err');
@@ -213,20 +252,26 @@ if ($action === 'import_members_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') 
 
         $stmt = $pdo->prepare("
             INSERT INTO members (nis_nip, nisn, fullname, member_type, class_name)
-            VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE nisn = VALUES(nisn), fullname = VALUES(fullname), member_type = VALUES(member_type), class_name = VALUES(class_name)
+            VALUES (?, '-', ?, ?, ?)
+            ON DUPLICATE KEY UPDATE fullname = VALUES(fullname), member_type = VALUES(member_type), class_name = VALUES(class_name)
         ");
 
         foreach ($rows as $idx => $r) {
-            if ($idx === 0) continue;
+            if ($idx < 4) continue; // Lewati Baris 1-4
             $nis_nip  = trim((string)($r[0] ?? ''));
-            $nisn     = trim((string)($r[1] ?? ''));
-            $fullname = trim((string)($r[2] ?? ''));
-            $type     = trim((string)($r[3] ?? 'Siswa')) === 'Guru' ? 'Guru' : 'Siswa';
-            $class    = trim((string)($r[4] ?? ''));
-            if ($nis_nip === '' || $fullname === '') continue;
+            $fullname = trim((string)($r[1] ?? ''));
+            $rawType  = strtolower(trim((string)($r[2] ?? 'siswa')));
+            $type     = ($rawType === 'guru' || $rawType === 'staf' || $rawType === 'staff' || $rawType === 'tu') ? 'Guru' : 'Siswa';
+            $class    = trim((string)($r[3] ?? ''));
 
-            $stmt->execute([$nis_nip, $nisn, $fullname, $type, $class]);
+            if ($fullname === '') continue;
+
+            if ($nis_nip === '' || $nis_nip === '-') {
+                $prefix  = ($type === 'Guru') ? 'PEG-' : 'SIS-';
+                $nis_nip = $prefix . strtoupper(substr(md5(strtolower($fullname . '|' . $class)), 0, 6));
+            }
+
+            $stmt->execute([$nis_nip, $fullname, $type, $class]);
             $count++;
         }
         header("Location: sirkulasi.php?msg=member_imported&count=$count");

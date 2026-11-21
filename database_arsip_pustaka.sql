@@ -88,7 +88,7 @@ CREATE TABLE `archives` (
   CONSTRAINT `fk_archives_digitized` FOREIGN KEY (`digitized_by`) REFERENCES `users`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
--- 5. Tabel Log Pengujian OCR & Levenshtein Distance (Khusus Data Bab 4 Skripsi)
+-- 5. Tabel Log Pengujian OCR & Levenshtein Distance (Khusus Data)
 CREATE TABLE `ocr_levenshtein_logs` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `archive_id` INT DEFAULT NULL,

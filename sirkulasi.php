@@ -110,11 +110,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit;
 }
 
+// 4. Proses Tambah / Edit Anggota Manual
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_member') {
+    $member_id = (int)($_POST['member_id'] ?? 0);
+    $nis_nip   = trim($_POST['nis_nip'] ?? '');
+    $nisn      = '-';
+    $fullname  = trim($_POST['fullname'] ?? '');
+    $type      = ($_POST['member_type'] ?? 'Siswa') === 'Guru' ? 'Guru' : 'Siswa';
+    $class     = trim($_POST['class_name'] ?? '');
+
+    if ($fullname === '') {
+        $err = 'Nama lengkap anggota wajib diisi.';
+    } else {
+        if ($nis_nip === '' || $nis_nip === '-') {
+            $prefix  = ($type === 'Guru') ? 'PEG-' : 'SIS-';
+            $nis_nip = $prefix . strtoupper(substr(md5(strtolower($fullname . '|' . $class)), 0, 6));
+        }
+        try {
+            if ($member_id > 0) {
+                $pdo->prepare("UPDATE members SET nis_nip=?, nisn=?, fullname=?, member_type=?, class_name=? WHERE id=?")
+                    ->execute([$nis_nip, $nisn, $fullname, $type, $class, $member_id]);
+            } else {
+                $pdo->prepare("INSERT INTO members (nis_nip, nisn, fullname, member_type, class_name) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE nisn=VALUES(nisn), fullname=VALUES(fullname), member_type=VALUES(member_type), class_name=VALUES(class_name)")
+                    ->execute([$nis_nip, $nisn, $fullname, $type, $class]);
+            }
+            header('Location: sirkulasi.php?msg=member_saved');
+            exit;
+        } catch (Exception $e) {
+            $err = 'Gagal menyimpan anggota (pastikan NIS/NIP tidak duplikat): ' . $e->getMessage();
+        }
+    }
+}
+
+// 5. Proses Hapus Anggota Manual
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_member') {
+    $member_id = (int)($_POST['member_id'] ?? 0);
+    if ($member_id > 0) {
+        $pdo->prepare("DELETE FROM members WHERE id = ?")->execute([$member_id]);
+    }
+    header('Location: sirkulasi.php?msg=member_deleted');
+    exit;
+}
+
 $statActive   = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Dipinjam'")->fetchColumn();
 $statOverdue  = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Terlambat'")->fetchColumn();
 $statReturned = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Kembali'")->fetchColumn();
-$totalMembers = 0;
-try { $totalMembers = (int)$pdo->query("SELECT COUNT(*) FROM members")->fetchColumn(); } catch (Exception $e) {}
+$membersList  = [];
+try { $membersList = $pdo->query("SELECT * FROM members ORDER BY member_type, class_name, fullname ASC")->fetchAll(); } catch (Exception $e) {}
+$totalMembers = count($membersList);
 
 $filterStatus = trim($_GET['status'] ?? '');
 $q            = trim($_GET['q'] ?? '');
@@ -159,11 +202,11 @@ include __DIR__ . '/partials/sidebar.php';
   <nav class="top-navbar d-flex justify-content-between align-items-center">
     <div>
       <span class="fw-semibold">Sirkulasi Simpan-Pinjam Pustaka</span>
-      <span class="text-muted small ms-2 d-none d-md-inline">| Terintegrasi Database Siswa & Guru (TU)</span>
+      <span class="text-muted small ms-2 d-none d-md-inline">| Terintegrasi Database Siswa & Guru</span>
     </div>
     <div class="d-flex align-items-center gap-2">
       <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalDataAnggotaTU">
-        <i class="fa fa-file-excel me-1"></i> Data Siswa/Guru (<?php echo number_format($totalMembers); ?>)
+        <i class="fa fa-users me-1"></i> Database Anggota (<?php echo number_format($totalMembers); ?>)
       </button>
       <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalPinjamBaru">
         <i class="fa fa-plus-circle me-1"></i> Transaksi Pinjam Baru
@@ -179,7 +222,9 @@ include __DIR__ . '/partials/sidebar.php';
           if ($_GET['msg'] === 'borrowed') echo 'Transaksi peminjaman berhasil disimpan & stok buku otomatis dikurangi.';
           elseif ($_GET['msg'] === 'returned') echo 'Buku telah dikembalikan & stok tersedia otomatis diperbarui.';
           elseif ($_GET['msg'] === 'deleted') echo 'Data riwayat sirkulasi berhasil dihapus.';
-          elseif ($_GET['msg'] === 'member_imported') echo 'Berhasil mengimpor ' . (int)($_GET['count'] ?? 0) . ' data Siswa/Guru ke database perpustakaan!';
+          elseif ($_GET['msg'] === 'member_imported') echo 'Berhasil mengimpor ' . (int)($_GET['count'] ?? 0) . ' data ke Database Anggota!';
+          elseif ($_GET['msg'] === 'member_saved') echo 'Data anggota berhasil disimpan ke Database Anggota.';
+          elseif ($_GET['msg'] === 'member_deleted') echo 'Data anggota berhasil dihapus dari Database Anggota.';
         ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
       </div>
@@ -221,7 +266,7 @@ include __DIR__ . '/partials/sidebar.php';
       <div class="col-md-3">
         <div class="card shadow-sm p-3">
           <i class="fa fa-id-card card-stat-icon text-info"></i>
-          <h6 class="text-muted small mb-1">Database Anggota TU</h6>
+          <h6 class="text-muted small mb-1">Database Anggota</h6>
           <h3 class="fw-bold mb-0"><?php echo number_format($totalMembers); ?></h3>
           <small class="text-muted">Siswa & Guru terdaftar</small>
         </div>
@@ -318,21 +363,27 @@ include __DIR__ . '/partials/sidebar.php';
                   <td class="text-center">
                     <div class="action-btn-group">
                       <?php if ($l['status'] !== 'Kembali'): ?>
-                        <form method="post" class="d-inline" onsubmit="return confirm('Konfirmasi buku ini telah dikembalikan?');">
-                          <input type="hidden" name="action" value="return">
-                          <input type="hidden" name="loan_id" value="<?php echo (int)$l['id']; ?>">
-                          <button type="submit" class="btn btn-success" title="Kembalikan Buku">
-                            <i class="fa fa-check me-1"></i> Selesai
-                          </button>
-                        </form>
-                      <?php endif; ?>
-                      <form method="post" class="d-inline" onsubmit="return confirm('Hapus catatan transaksi ini?');">
-                        <input type="hidden" name="action" value="delete">
-                        <input type="hidden" name="loan_id" value="<?php echo (int)$l['id']; ?>">
-                        <button type="submit" class="btn btn-outline-danger" title="Hapus Transaksi">
-                          <i class="fa fa-trash"></i>
+                        <button type="button" class="btn btn-success btn-confirm-loan"
+                                title="Kembalikan Buku"
+                                data-action="return"
+                                data-id="<?php echo (int)$l['id']; ?>"
+                                data-code="<?php echo esc($l['loan_code']); ?>"
+                                data-borrower="<?php echo esc($l['borrower_name']); ?>"
+                                data-title="<?php echo esc($l['title']); ?>"
+                                data-status="<?php echo esc($l['status']); ?>">
+                          <i class="fa fa-check me-1"></i> Selesai
                         </button>
-                      </form>
+                      <?php endif; ?>
+                      <button type="button" class="btn btn-outline-danger btn-confirm-loan"
+                              title="Hapus Transaksi"
+                              data-action="delete"
+                              data-id="<?php echo (int)$l['id']; ?>"
+                              data-code="<?php echo esc($l['loan_code']); ?>"
+                              data-borrower="<?php echo esc($l['borrower_name']); ?>"
+                              data-title="<?php echo esc($l['title']); ?>"
+                              data-status="<?php echo esc($l['status']); ?>">
+                        <i class="fa fa-trash"></i>
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -374,7 +425,7 @@ include __DIR__ . '/partials/sidebar.php';
           <!-- 2. Pencarian Cepat Auto-Fill Siswa / Guru dari Wadah TU -->
           <div class="col-12 position-relative">
             <label class="form-label fw-semibold text-info">
-              <i class="fa fa-bolt me-1"></i> 2. Cari Cepat Siswa / Guru (Auto-Fill dari Data TU)
+              <i class="fa fa-bolt me-1"></i> 2. Cari Cepat Anggota (Auto-Fill Database Anggota)
             </label>
             <input type="text" id="memberSearchInput" class="form-control" autocomplete="off"
                    placeholder="Ketik Nama Siswa/Guru, NIS, NISN, atau Kelas (data di bawah akan terisi otomatis)...">
@@ -398,7 +449,7 @@ include __DIR__ . '/partials/sidebar.php';
           </div>
           <div class="col-md-6">
             <label class="form-label fw-semibold small">Kelas / Jabatan</label>
-            <input type="text" name="class_name" id="inputClassName" class="form-control" placeholder="Contoh: Kelas 8.3 / Guru Bahasa Sunda">
+            <input type="text" name="class_name" id="inputClassName" class="form-control" placeholder="Contoh: 8.3 / Guru Bahasa Sunda">
           </div>
           <div class="col-md-6">
             <label class="form-label fw-semibold small">Tanggal Pinjam</label>
@@ -422,32 +473,157 @@ include __DIR__ . '/partials/sidebar.php';
   </div>
 </div>
 
-<!-- Modal Wadah Database Siswa & Guru (Tata Usaha) -->
+<!-- Modal Kelola Database Anggota (Manual CRUD + Import Excel) -->
 <div class="modal fade" id="modalDataAnggotaTU" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <form method="post" action="ajax_excel_handler.php" enctype="multipart/form-data" class="modal-content">
-      <input type="hidden" name="action" value="import_members_xlsx">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
       <div class="modal-header">
-        <h6 class="modal-title fw-bold"><i class="fa fa-users-rectangle text-success me-2"></i> Database Siswa & Guru (Wadah Data TU)</h6>
+        <h6 class="modal-title fw-bold"><i class="fa fa-users-rectangle text-success me-2"></i> Database Anggota (Siswa & Guru)</h6>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted mb-3">
-          Unggah file Excel (<code>.xlsx</code>) data induk siswa/guru dari Tata Usaha agar saat transaksi peminjaman cukup mengetik potongan Nama/NIS/NISN dan kolom lainnya terisi otomatis.
-        </p>
-        <div class="d-grid mb-3">
-          <a href="ajax_excel_handler.php?action=export_members_xlsx" class="btn btn-outline-primary btn-sm">
-            <i class="fa fa-download me-1"></i> Download Template / Data Siswa & Guru (.xlsx)
-          </a>
-        </div>
-        <div class="mb-2">
-          <label class="form-label small fw-semibold">Upload File Excel Data Siswa/Guru (.xlsx)</label>
-          <input type="file" name="member_excel" accept=".xlsx,.xls" class="form-control form-control-sm" required>
+        <ul class="nav nav-tabs mb-3" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active small fw-semibold" data-bs-toggle="tab" data-bs-target="#tabAnggotaManual" type="button">
+              <i class="fa fa-user-pen me-1"></i> Kelola & Edit Manual (<?php echo $totalMembers; ?>)
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link small fw-semibold" data-bs-toggle="tab" data-bs-target="#tabAnggotaExcel" type="button">
+              <i class="fa fa-file-excel me-1"></i> Import Massal (.xlsx)
+            </button>
+          </li>
+        </ul>
+
+        <div class="tab-content">
+          <!-- TAB 1: TAMBAH / EDIT / HAPUS MANUAL -->
+          <div class="tab-pane fade show active" id="tabAnggotaManual">
+            <form method="post" id="formKelolaAnggota" class="border rounded p-3 mb-3">
+              <input type="hidden" name="action" value="save_member">
+              <input type="hidden" name="member_id" id="m_id" value="0">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong class="small text-primary" id="m_formTitle"><i class="fa fa-user-plus me-1"></i> Tambah Anggota Baru</strong>
+                <button type="button" class="btn btn-link btn-sm text-muted p-0 d-none" id="m_resetBtn">Batal Edit</button>
+              </div>
+              <div class="row g-2 align-items-center">
+                <div class="col-md-4">
+                  <input type="text" name="fullname" id="m_fullname" class="form-control form-control-sm" placeholder="Nama Lengkap (Wajib)" required>
+                </div>
+                <div class="col-md-3">
+                  <input type="text" name="nis_nip" id="m_nis_nip" class="form-control form-control-sm" placeholder="NIS / NISN / NIP (Opsional)">
+                </div>
+                <div class="col-md-2">
+                  <select name="member_type" id="m_type" class="form-select form-select-sm">
+                    <option value="Siswa">Siswa</option>
+                    <option value="Guru">Guru</option>
+                  </select>
+                </div>
+                <div class="col-md-3">
+                  <input type="text" name="class_name" id="m_class" class="form-control form-control-sm" placeholder="Kelas / Jabatan">
+                </div>
+                <div class="col-12 d-flex justify-content-end">
+                  <button type="submit" class="btn btn-primary btn-sm px-3" id="m_submitBtn"><i class="fa fa-save me-1"></i> Simpan Anggota</button>
+                </div>
+              </div>
+            </form>
+
+            <input type="text" id="filterAnggotaModal" class="form-control form-control-sm mb-2" placeholder="Cari nama, NIS/NIP, atau kelas di daftar anggota...">
+
+            <div class="table-responsive border rounded" style="max-height: 260px; overflow-y: auto;">
+              <table class="table table-sm table-hover align-middle mb-0 small">
+                <thead class="table-light sticky-top">
+                  <tr>
+                    <th>NIS / NIP / Kode</th>
+                    <th>Nama Lengkap</th>
+                    <th>Kategori</th>
+                    <th>Kelas / Jabatan</th>
+                    <th class="text-center" style="width: 90px;">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyDaftarAnggota">
+                  <?php if (empty($membersList)): ?>
+                    <tr><td colspan="5" class="text-center text-muted py-3">Belum ada data anggota.</td></tr>
+                  <?php else: ?>
+                    <?php foreach ($membersList as $m): ?>
+                      <tr>
+                        <td><code><?php echo esc($m['nis_nip']); ?></code></td>
+                        <td class="fw-semibold"><?php echo esc($m['fullname']); ?></td>
+                        <td><span class="badge <?php echo $m['member_type'] === 'Guru' ? 'bg-info text-dark' : 'bg-secondary'; ?>"><?php echo esc($m['member_type']); ?></span></td>
+                        <td><?php echo esc($m['class_name']); ?></td>
+                        <td class="text-center text-nowrap">
+                          <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 btn-edit-member"
+                                  data-id="<?php echo (int)$m['id']; ?>"
+                                  data-nis="<?php echo esc($m['nis_nip']); ?>"
+                                  data-nisn="<?php echo esc($m['nisn']); ?>"
+                                  data-name="<?php echo esc($m['fullname']); ?>"
+                                  data-type="<?php echo esc($m['member_type']); ?>"
+                                  data-class="<?php echo esc($m['class_name']); ?>"
+                                  title="Edit Anggota"><i class="fa fa-pen"></i></button>
+                          <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 btn-delete-member"
+                                  data-id="<?php echo (int)$m['id']; ?>"
+                                  data-nis="<?php echo esc($m['nis_nip']); ?>"
+                                  data-name="<?php echo esc($m['fullname']); ?>"
+                                  data-class="<?php echo esc($m['class_name'] ?: $m['member_type']); ?>"
+                                  title="Hapus Anggota"><i class="fa fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 2: IMPORT MASSAL EXCEL -->
+          <div class="tab-pane fade" id="tabAnggotaExcel">
+            <form method="post" action="ajax_excel_handler.php" enctype="multipart/form-data">
+              <input type="hidden" name="action" value="import_members_xlsx">
+              <p class="small text-muted mb-3">
+                Unggah file Excel (<code>.xlsx</code>) untuk memasukkan banyak data siswa/guru sekaligus ke Database Anggota.
+              </p>
+              <div class="d-grid mb-3">
+                <a href="ajax_excel_handler.php?action=export_members_xlsx" class="btn btn-outline-primary btn-sm">
+                  <i class="fa fa-download me-1"></i> Download Template Input Anggota (.xlsx)
+                </a>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-semibold">Upload File Excel Data Anggota (.xlsx)</label>
+                <input type="file" name="member_excel" accept=".xlsx,.xls" class="form-control form-control-sm" required>
+              </div>
+              <div class="text-end">
+                <button type="submit" class="btn btn-success btn-sm px-3"><i class="fa fa-upload me-1"></i> Import Excel</button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer py-2">
         <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
-        <button type="submit" class="btn btn-success btn-sm px-3"><i class="fa fa-upload me-1"></i> Import Data TU</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Konfirmasi Pengembalian / Hapus Transaksi -->
+<div class="modal fade" id="modalKonfirmasiSirkulasi" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <form method="post" class="modal-content border-0 shadow">
+      <input type="hidden" name="action" id="confirmActionInput" value="">
+      <input type="hidden" name="loan_id" id="confirmLoanIdInput" value="">
+      <input type="hidden" name="member_id" id="confirmMemberIdInput" value="">
+      <div class="modal-body text-center p-4">
+        <div id="confirmIconWrap" class="mb-3"></div>
+        <h6 class="fw-bold mb-2" id="confirmModalTitle">Konfirmasi</h6>
+        <p class="small text-muted mb-3" id="confirmModalDesc"></p>
+        <div class="border rounded p-2 mb-3 text-start small">
+          <div class="text-truncate"><strong>Kode:</strong> <span id="confirmLoanCode"></span></div>
+          <div class="text-truncate"><strong>Peminjam:</strong> <span id="confirmBorrower"></span></div>
+          <div class="text-truncate"><strong>Buku:</strong> <span id="confirmBookTitle"></span></div>
+        </div>
+        <div class="d-flex justify-content-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Batal</button>
+          <button type="submit" class="btn btn-sm px-3 fw-semibold" id="confirmSubmitBtn">Ya, Lanjutkan</button>
+        </div>
       </div>
     </form>
   </div>
@@ -545,6 +721,106 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('click', function (e) {
     if (!bookInput.contains(e.target) && !bookBox.contains(e.target)) bookBox.style.display = 'none';
     if (!memInput.contains(e.target) && !memBox.contains(e.target)) memBox.style.display = 'none';
+  });
+
+  // 3. Modal Konfirmasi Pengembalian & Hapus
+  const confirmModalEl = document.getElementById('modalKonfirmasiSirkulasi');
+  const confirmModal   = new bootstrap.Modal(confirmModalEl);
+
+  document.querySelectorAll('.btn-confirm-loan').forEach(btn => {
+    btn.addEventListener('click', function () {
+      const action   = this.dataset.action;
+      const isReturn = action === 'return';
+
+      document.getElementById('confirmActionInput').value = action;
+      document.getElementById('confirmLoanIdInput').value = this.dataset.id;
+      document.getElementById('confirmLoanCode').textContent = this.dataset.code;
+      document.getElementById('confirmBorrower').textContent = this.dataset.borrower;
+      document.getElementById('confirmBookTitle').textContent = this.dataset.title;
+
+      const iconWrap  = document.getElementById('confirmIconWrap');
+      const titleEl   = document.getElementById('confirmModalTitle');
+      const descEl    = document.getElementById('confirmModalDesc');
+      const submitBtn = document.getElementById('confirmSubmitBtn');
+
+      if (isReturn) {
+        iconWrap.innerHTML = '<i class="fa fa-circle-check fa-3x text-success"></i>';
+        titleEl.textContent = 'Konfirmasi Pengembalian';
+        descEl.textContent  = this.dataset.status === 'Terlambat'
+          ? 'Buku melewati jatuh tempo. Denda keterlambatan akan dihitung otomatis & stok dikembalikan.'
+          : 'Pastikan buku fisik sudah diterima. Stok buku akan otomatis bertambah.';
+        submitBtn.className = 'btn btn-success btn-sm px-3 fw-semibold';
+        submitBtn.innerHTML = '<i class="fa fa-check me-1"></i> Ya, Kembalikan';
+      } else {
+        iconWrap.innerHTML = '<i class="fa fa-triangle-exclamation fa-3x text-danger"></i>';
+        titleEl.textContent = 'Hapus Transaksi?';
+        descEl.textContent  = 'Catatan transaksi ini akan dihapus permanen. Jika masih dipinjam, stok akan dipulihkan.';
+        submitBtn.className = 'btn btn-danger btn-sm px-3 fw-semibold';
+        submitBtn.innerHTML = '<i class="fa fa-trash me-1"></i> Ya, Hapus';
+      }
+
+      confirmModal.show();
+    });
+  });
+
+  // 4. Filter & Mode Edit di Modal Database Anggota
+  const filterAnggota = document.getElementById('filterAnggotaModal');
+  if (filterAnggota) {
+    filterAnggota.addEventListener('input', function () {
+      const q = this.value.toLowerCase();
+      document.querySelectorAll('#tbodyDaftarAnggota tr').forEach(tr => {
+        tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  document.querySelectorAll('.btn-edit-member').forEach(btn => {
+    btn.addEventListener('click', function () {
+      document.getElementById('m_id').value       = this.dataset.id;
+      document.getElementById('m_fullname').value = this.dataset.name;
+      document.getElementById('m_nis_nip').value  = this.dataset.nis;
+      document.getElementById('m_type').value     = this.dataset.type;
+      document.getElementById('m_class').value    = this.dataset.class;
+      document.getElementById('m_formTitle').innerHTML = '<i class="fa fa-pen text-warning me-1"></i> Edit Data Anggota';
+      document.getElementById('m_submitBtn').innerHTML = '<i class="fa fa-check me-1"></i> Update Anggota';
+      document.getElementById('m_resetBtn').classList.remove('d-none');
+      document.getElementById('m_fullname').focus();
+    });
+  });
+
+  const resetBtn = document.getElementById('m_resetBtn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function () {
+      document.getElementById('formKelolaAnggota').reset();
+      document.getElementById('m_id').value = '0';
+      document.getElementById('m_formTitle').innerHTML = '<i class="fa fa-user-plus me-1"></i> Tambah Anggota Baru';
+      document.getElementById('m_submitBtn').innerHTML = '<i class="fa fa-save me-1"></i> Simpan Anggota';
+      this.classList.add('d-none');
+    });
+  }
+
+  // 5. Modal Konfirmasi Hapus Anggota (Reuse Modal Konfirmasi Sirkulasi)
+  document.querySelectorAll('.btn-delete-member').forEach(btn => {
+    btn.addEventListener('click', function () {
+      document.getElementById('confirmActionInput').value = 'delete_member';
+      document.getElementById('confirmLoanIdInput').value = '';
+      document.getElementById('confirmMemberIdInput').value = this.dataset.id;
+
+      document.getElementById('confirmLoanCode').textContent = this.dataset.nis;
+      document.getElementById('confirmBorrower').textContent = this.dataset.name;
+      document.getElementById('confirmBookTitle').textContent = this.dataset.class;
+
+      document.getElementById('confirmIconWrap').innerHTML = '<i class="fa fa-user-xmark fa-3x text-danger"></i>';
+      document.getElementById('confirmModalTitle').textContent = 'Hapus Anggota?';
+      document.getElementById('confirmModalDesc').textContent = 'Data anggota ini akan dihapus permanen dari Database Anggota.';
+      const submitBtn = document.getElementById('confirmSubmitBtn');
+      submitBtn.className = 'btn btn-danger btn-sm px-3 fw-semibold';
+      submitBtn.innerHTML = '<i class="fa fa-trash me-1"></i> Ya, Hapus';
+
+      const anggotaModal = bootstrap.Modal.getInstance(document.getElementById('modalDataAnggotaTU'));
+      if (anggotaModal) anggotaModal.hide();
+      confirmModal.show();
+    });
   });
 
   <?php if ($preselectedBook): ?>

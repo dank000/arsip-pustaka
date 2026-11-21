@@ -39,7 +39,7 @@ $roleBadge = [
     </a>
 
     <?php if (in_array($userRole, ['admin', 'petugas'], true)): ?>
-    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Modul Inti Skripsi</div>
+    <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">DIGITALISASI ARSIP</div>
     <a href="scan_ocr.php" class="list-group-item list-group-item-action <?php echo _is_active('scan_ocr', $current); ?>">
       <i class="fa fa-camera-retro sidebar-icon"></i> Scan OCR & Levenshtein
     </a>
@@ -56,7 +56,7 @@ $roleBadge = [
       <i class="fa fa-hand-holding-hand sidebar-icon"></i> Sirkulasi Peminjaman
     </a>
     <a href="laporan.php" class="list-group-item list-group-item-action <?php echo _is_active('laporan', $current); ?>">
-      <i class="fa fa-flask sidebar-icon"></i> Laporan & Uji Bab 4
+      <i class="fa fa-flask sidebar-icon"></i> Laporan & Rekapitulasi
     </a>
 
     <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Sistem & Publik</div>
