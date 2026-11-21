@@ -1,30 +1,29 @@
 <?php
-// index.php - Portal Katalog Publik (OPAC) SMP Negeri 3 Gunungsindur
+// index.php - Portal Katalog Perpustakaan Publik (OPAC Visual Modern)
 require_once __DIR__ . '/includes/init.php';
 
 $pdo = db();
 $q   = trim($_GET['q'] ?? '');
-$ddc = trim($_GET['ddc'] ?? '');
 $cat = trim($_GET['cat'] ?? '');
 
 $where  = ["verification_status = 'Terverifikasi'"];
 $params = [];
 
 if ($q !== '') {
-    $where[]  = "(title LIKE ? OR author LIKE ? OR publisher LIKE ? OR no_induk LIKE ? OR archive_code LIKE ? OR isbn LIKE ?)";
+    $where[]  = "(title LIKE ? OR author LIKE ? OR publisher LIKE ? OR no_induk LIKE ? OR category LIKE ?)";
     $like     = "%$q%";
-    array_push($params, $like, $like, $like, $like, $like, $like);
-}
-
-if ($ddc !== '') {
-    $ddcPrefix = substr($ddc, 0, 1);
-    $where[]   = "dewey_no LIKE ?";
-    $params[]  = $ddcPrefix . '%';
+    array_push($params, $like, $like, $like, $like, $like);
 }
 
 if ($cat !== '') {
-    $where[]  = "category = ?";
-    $params[] = $cat;
+    if ($cat === 'Buku Paket Siswa') {
+        $where[] = "(category = 'Buku Paket Siswa' OR category = 'Buku Paket')";
+    } elseif ($cat === 'Buku Non-Pelajaran') {
+        $where[] = "(category = 'Buku Non-Pelajaran' OR category = 'Fiksi' OR category = 'Koleksi Umum')";
+    } else {
+        $where[]  = "category = ?";
+        $params[] = $cat;
+    }
 }
 
 $sql = "SELECT * FROM archives WHERE " . implode(' AND ', $where) . " ORDER BY id DESC LIMIT 60";
@@ -38,18 +37,18 @@ $schoolName = get_setting('school_name', 'SMP Negeri 3 Gunungsindur');
 $theme = get_setting('theme', 'light');
 ?>
 <!doctype html>
-<html lang="id" data-theme="<?php echo esc($theme); ?>">
+<html lang="id" data-theme="<?php echo esc($theme); ?>" data-bs-theme="<?php echo esc($theme); ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Katalog Perpustakaan Publik - <?php echo esc($schoolName); ?></title>
+  <title>Katalog Perpustakaan - <?php echo esc($schoolName); ?></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="assets/css/style.modern.css?v=<?php echo time(); ?>">
 </head>
 <body class="app-layout <?php echo $theme === 'dark' ? 'dark' : ''; ?> d-flex flex-column min-vh-100">
 
-  <!-- Navbar Publik -->
+  <!-- Navbar Publik dengan Swipe Toggle Switch -->
   <nav class="top-navbar sticky-top shadow-sm">
     <div class="container d-flex justify-content-between align-items-center">
       <a href="index.php" class="d-flex align-items-center text-decoration-none text-reset">
@@ -61,12 +60,21 @@ $theme = get_setting('theme', 'light');
           </div>
         <?php endif; ?>
         <div>
-          <div class="fw-bold lh-sm">KATALOG PUSTAKA DIGITAL</div>
+          <div class="fw-bold lh-sm">PERPUSTAKAAN DIGITAL</div>
           <small class="text-muted d-block" style="font-size:0.75rem;"><?php echo esc($schoolName); ?></small>
         </div>
       </a>
 
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center gap-3">
+        <!-- Swipe Toggle Switch Tema -->
+        <div class="theme-switch-wrapper" title="Geser untuk mengubah mode Terang / Gelap">
+          <a href="index.php?toggle_theme=1" class="theme-swipe-switch" aria-label="Toggle Theme">
+            <span class="swipe-icon text-warning"><i class="fa fa-sun"></i></span>
+            <span class="swipe-icon text-info"><i class="fa fa-moon"></i></span>
+            <span class="swipe-thumb"></span>
+          </a>
+        </div>
+
         <?php if (is_logged_in()): ?>
           <a href="dashboard.php" class="btn btn-primary btn-sm rounded-pill px-3">
             <i class="fa fa-compass me-1"></i> Dashboard Petugas
@@ -81,42 +89,50 @@ $theme = get_setting('theme', 'light');
   </nav>
 
   <main class="container py-4 flex-grow-1">
-    <!-- Hero Pencarian OPAC -->
+    <!-- Hero Pencarian -->
     <div class="europeana-hero mb-4 shadow-sm">
       <div class="row align-items-center">
         <div class="col-lg-8">
           <span class="badge bg-warning text-dark mb-2">
-            <i class="fa fa-book-reader me-1"></i> OPAC • Online Public Access Catalog
+            <i class="fa fa-sparkles me-1"></i> Katalog Buku Siswa & Guru
           </span>
-          <h2 class="fw-bold mb-2">Cari Koleksi Buku Perpustakaan</h2>
+          <h2 class="fw-bold mb-2">Temukan Buku Pelajaran & Bacaan Favoritmu</h2>
           <p class="text-white-50 mb-3">
-            Telusuri katalog buku paket, fiksi, referensi, dan koleksi hasil digitalisasi buku induk perpustakaan <?php echo esc($schoolName); ?>.
+            Cek ketersediaan stok buku paket siswa, buku pegangan guru, novel, dan referensi di perpustakaan <?php echo esc($schoolName); ?>.
           </p>
 
           <form action="index.php" method="get" class="d-flex gap-2 mb-3" style="max-width: 640px;">
-            <input type="text" name="q" value="<?php echo esc($q); ?>" class="form-control form-control-lg" placeholder="Ketik judul buku, nama pengarang, penerbit, atau nomor induk...">
-            <?php if ($ddc !== ''): ?>
-              <input type="hidden" name="ddc" value="<?php echo esc($ddc); ?>">
+            <input type="text" name="q" value="<?php echo esc($q); ?>" class="form-control form-control-lg" placeholder="Ketik judul buku, mata pelajaran, atau pengarang...">
+            <?php if ($cat !== ''): ?>
+              <input type="hidden" name="cat" value="<?php echo esc($cat); ?>">
             <?php endif; ?>
             <button type="submit" class="btn btn-info fw-semibold px-4 text-dark">
               <i class="fa fa-search me-1"></i> Cari
             </button>
-            <?php if ($q !== '' || $ddc !== '' || $cat !== ''): ?>
-              <a href="index.php" class="btn btn-outline-light d-flex align-items-center" title="Reset Filter">
+            <?php if ($q !== '' || $cat !== ''): ?>
+              <a href="index.php" class="btn btn-outline-light d-flex align-items-center" title="Reset Pencarian">
                 <i class="fa fa-times"></i>
               </a>
             <?php endif; ?>
           </form>
 
+          <!-- Filter Jenis Buku -->
           <div class="d-flex flex-wrap gap-2">
-            <span class="small text-white-50 me-1 align-self-center">Klasifikasi DDC:</span>
-            <a href="index.php?ddc=000" class="facet-pill <?php echo $ddc === '000' ? 'border border-warning' : ''; ?>"><i class="fa fa-laptop-code"></i> 000 Umum & Komputer</a>
-            <a href="index.php?ddc=200" class="facet-pill <?php echo $ddc === '200' ? 'border border-warning' : ''; ?>"><i class="fa fa-mosque"></i> 200 Agama</a>
-            <a href="index.php?ddc=300" class="facet-pill <?php echo $ddc === '300' ? 'border border-warning' : ''; ?>"><i class="fa fa-users"></i> 300 Ilmu Sosial</a>
-            <a href="index.php?ddc=400" class="facet-pill <?php echo $ddc === '400' ? 'border border-warning' : ''; ?>"><i class="fa fa-language"></i> 400 Bahasa</a>
-            <a href="index.php?ddc=500" class="facet-pill <?php echo $ddc === '500' ? 'border border-warning' : ''; ?>"><i class="fa fa-atom"></i> 500 Sains & Matematika</a>
-            <a href="index.php?ddc=800" class="facet-pill <?php echo $ddc === '800' ? 'border border-warning' : ''; ?>"><i class="fa fa-feather"></i> 800 Sastra</a>
-            <a href="index.php?ddc=900" class="facet-pill <?php echo $ddc === '900' ? 'border border-warning' : ''; ?>"><i class="fa fa-landmark"></i> 900 Sejarah</a>
+            <a href="index.php" class="facet-pill <?php echo $cat === '' ? 'border border-warning' : ''; ?>">
+              <i class="fa fa-layer-group"></i> Semua Jenis Buku
+            </a>
+            <a href="index.php?cat=<?php echo urlencode('Buku Paket Siswa'); ?>" class="facet-pill <?php echo $cat === 'Buku Paket Siswa' ? 'border border-warning' : ''; ?>">
+              <i class="fa fa-user-graduate"></i> Buku Paket / Pelajaran Siswa
+            </a>
+            <a href="index.php?cat=<?php echo urlencode('Buku Guru'); ?>" class="facet-pill <?php echo $cat === 'Buku Guru' ? 'border border-warning' : ''; ?>">
+              <i class="fa fa-chalkboard-user"></i> Buku Guru
+            </a>
+            <a href="index.php?cat=<?php echo urlencode('Buku Non-Pelajaran'); ?>" class="facet-pill <?php echo $cat === 'Buku Non-Pelajaran' ? 'border border-warning' : ''; ?>">
+              <i class="fa fa-book-open"></i> Buku Non-Pelajaran (Novel / Bacaan)
+            </a>
+            <a href="index.php?cat=<?php echo urlencode('Referensi'); ?>" class="facet-pill <?php echo $cat === 'Referensi' ? 'border border-warning' : ''; ?>">
+              <i class="fa fa-bookmark"></i> Referensi & Kamus
+            </a>
           </div>
         </div>
 
@@ -125,7 +141,7 @@ $theme = get_setting('theme', 'light');
             <div class="row text-center g-2">
               <div class="col-6 border-end border-light border-opacity-25">
                 <div class="fs-3 fw-bold text-warning"><?php echo number_format($stats['total_archives']); ?></div>
-                <div class="small text-white-50">Judul Koleksi</div>
+                <div class="small text-white-50">Judul Buku</div>
               </div>
               <div class="col-6">
                 <div class="fs-3 fw-bold text-info"><?php echo number_format($stats['total_exemplar']); ?></div>
@@ -137,36 +153,22 @@ $theme = get_setting('theme', 'light');
       </div>
     </div>
 
-    <!-- Bar Informasi Filter & Kategori -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-      <div>
-        <h5 class="fw-bold mb-0">
-          <?php if ($q !== '' || $ddc !== '' || $cat !== ''): ?>
-            Hasil Pencarian Katalog (<?php echo count($books); ?> ditemukan)
-          <?php else: ?>
-            Koleksi Buku Terbaru
-          <?php endif; ?>
-        </h5>
-      </div>
-      <div class="d-flex flex-wrap gap-1">
-        <?php
-        $categories = ['Koleksi Umum', 'Buku Paket', 'Referensi', 'Fiksi'];
-        foreach ($categories as $c):
-          $activeCat = ($cat === $c) ? 'btn-primary' : 'btn-outline-secondary';
-        ?>
-          <a href="index.php?cat=<?php echo urlencode($c); ?>" class="btn btn-sm <?php echo $activeCat; ?> rounded-pill">
-            <?php echo esc($c); ?>
-          </a>
-        <?php endforeach; ?>
-      </div>
+    <!-- Header Daftar Buku -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5 class="fw-bold mb-0">
+        <?php echo ($q !== '' || $cat !== '') ? 'Hasil Pencarian (' . count($books) . ' Buku)' : 'Koleksi Buku Perpustakaan'; ?>
+      </h5>
+      <?php if ($cat !== ''): ?>
+        <span class="badge bg-primary rounded-pill px-3 py-2"><?php echo esc($cat); ?></span>
+      <?php endif; ?>
     </div>
 
-    <!-- Daftar Kartu Buku -->
+    <!-- Grid Kartu Buku Visual & Ramah Pengguna -->
     <?php if (empty($books)): ?>
       <div class="card shadow-sm p-5 text-center">
         <div class="mb-2 text-muted"><i class="fa fa-book-open fa-3x opacity-50"></i></div>
-        <h6 class="fw-bold">Koleksi buku tidak ditemukan</h6>
-        <p class="small text-muted mb-3">Coba gunakan kata kunci judul atau nama pengarang yang lain, atau reset filter pencarian.</p>
+        <h6 class="fw-bold">Buku yang dicari belum ditemukan</h6>
+        <p class="small text-muted mb-3">Coba gunakan kata kunci lain atau tampilkan seluruh jenis buku.</p>
         <div>
           <a href="index.php" class="btn btn-sm btn-primary rounded-pill px-4">Tampilkan Semua Buku</a>
         </div>
@@ -175,53 +177,86 @@ $theme = get_setting('theme', 'light');
       <div class="row g-3">
         <?php foreach ($books as $b): ?>
           <?php
-            $tersedia = ((int)$b['available_stock'] > 0 && $b['condition_status'] === 'Tersedia');
-            $badgeClass = $tersedia ? 'bg-success' : 'bg-secondary';
-            $badgeText  = $tersedia ? 'Tersedia (' . (int)$b['available_stock'] . ')' : $b['condition_status'];
+            $totalBuku = max(1, (int)$b['total_count']);
+            $stokAda   = max(0, (int)$b['available_stock']);
+            $tersedia  = ($stokAda > 0 && $b['condition_status'] === 'Tersedia');
+
+            // Normalisasi nama jenis buku agar ramah dilihat siswa/guru
+            $rawCat = $b['category'] ?: 'Buku Paket Siswa';
+            if ($rawCat === 'Buku Paket') $jenisBuku = 'Buku Paket Siswa';
+            elseif ($rawCat === 'Fiksi' || $rawCat === 'Koleksi Umum') $jenisBuku = 'Buku Non-Pelajaran';
+            else $jenisBuku = $rawCat;
+
+            // Warna sampul visual berdasarkan jenis buku
+            $coverGradient = 'linear-gradient(135deg, #2563eb, #1d4ed8)';
+            $coverIcon     = 'fa-book';
+            if ($jenisBuku === 'Buku Guru') {
+                $coverGradient = 'linear-gradient(135deg, #0d9488, #0f766e)';
+                $coverIcon     = 'fa-chalkboard-user';
+            } elseif ($jenisBuku === 'Buku Non-Pelajaran') {
+                $coverGradient = 'linear-gradient(135deg, #7c3aed, #5b21b6)';
+                $coverIcon     = 'fa-feather-pointed';
+            } elseif ($jenisBuku === 'Referensi') {
+                $coverGradient = 'linear-gradient(135deg, #d97706, #b45309)';
+                $coverIcon     = 'fa-Atlas';
+            }
+
+            $hasImage = !empty($b['scan_image_path']) && file_exists(__DIR__ . '/' . $b['scan_image_path']);
           ?>
           <div class="col-md-6 col-lg-4">
-            <div class="card shadow-sm h-100 p-3 d-flex flex-column justify-content-between">
-              <div>
-                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                  <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">
-                    <?php echo esc($b['category'] ?: 'Koleksi Umum'); ?>
-                  </span>
-                  <span class="badge <?php echo $badgeClass; ?>">
-                    <?php echo esc($badgeText); ?>
-                  </span>
+            <div class="card book-showcase-card shadow-sm h-100 p-3">
+              <div class="d-flex gap-3 h-100">
+                <!-- Gambar / Sampul Buku -->
+                <div class="book-cover-box text-white" style="background: <?php echo $coverGradient; ?>;">
+                  <?php if ($hasImage): ?>
+                    <img src="<?php echo esc($b['scan_image_path']); ?>" alt="Sampul" style="width:100%;height:100%;object-fit:cover;position:absolute;inset:0;">
+                  <?php else: ?>
+                    <i class="fa <?php echo $coverIcon; ?> fa-2x mb-2 opacity-75"></i>
+                    <span style="font-size:0.62rem;line-height:1.15;font-weight:600;opacity:0.9;">
+                      <?php echo esc(mb_strimwidth($b['title'], 0, 28, '...')); ?>
+                    </span>
+                  <?php endif; ?>
                 </div>
 
-                <h6 class="fw-bold mb-1"><?php echo esc($b['title']); ?></h6>
-                <p class="small text-muted mb-2">
-                  <i class="fa fa-user-pen me-1"></i> <?php echo esc($b['author'] ?: 'Tanpa Pengarang'); ?>
-                </p>
+                <!-- Informasi Inti Buku -->
+                <div class="flex-grow-1 d-flex flex-column justify-content-between">
+                  <div>
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                      <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25" style="font-size:0.7rem;">
+                        <?php echo esc($jenisBuku); ?>
+                      </span>
+                      <?php if ($tersedia): ?>
+                        <span class="badge bg-success rounded-pill" style="font-size:0.7rem;">
+                          <i class="fa fa-check-circle me-1"></i> Tersedia
+                        </span>
+                      <?php else: ?>
+                        <span class="badge bg-danger rounded-pill" style="font-size:0.7rem;">
+                          <i class="fa fa-clock me-1"></i> Stok Habis
+                        </span>
+                      <?php endif; ?>
+                    </div>
 
-                <div class="small text-muted border-top pt-2 mt-2">
-                  <div class="row g-1">
-                    <div class="col-6">
-                      <strong>No. Induk:</strong> <?php echo esc($b['no_induk']); ?>
+                    <h6 class="fw-bold mb-1" style="line-height:1.35;"><?php echo esc($b['title']); ?></h6>
+                    <div class="small text-muted mb-2">
+                      <?php echo esc($b['author'] && $b['author'] !== '-' ? $b['author'] : $b['publisher']); ?>
+                      <?php echo $b['publish_year'] ? ' (' . esc($b['publish_year']) . ')' : ''; ?>
                     </div>
-                    <div class="col-6">
-                      <strong>DDC:</strong> <?php echo esc($b['dewey_no'] ?: '-'); ?>
+                  </div>
+
+                  <!-- Kotak Ringkas Jumlah Buku & Stok -->
+                  <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border" style="background: rgba(148,163,184,0.08);">
+                    <div class="text-center flex-fill border-end pe-2">
+                      <div class="text-muted" style="font-size:0.68rem;">Jumlah Buku</div>
+                      <div class="fw-bold small"><?php echo $totalBuku; ?> Eks</div>
                     </div>
-                    <div class="col-12">
-                      <strong>Penerbit:</strong> <?php echo esc($b['publisher'] ?: '-'); ?>
-                      <?php echo $b['publish_year'] ? '(' . esc($b['publish_year']) . ')' : ''; ?>
+                    <div class="text-center flex-fill ps-2">
+                      <div class="text-muted" style="font-size:0.68rem;">Stok Tersedia</div>
+                      <div class="fw-bold small <?php echo $tersedia ? 'text-success' : 'text-danger'; ?>">
+                        <?php echo $stokAda; ?> Eks
+                      </div>
                     </div>
-                    <?php if (!empty($b['call_number'])): ?>
-                    <div class="col-12">
-                      <strong>No. Panggil:</strong> <code class="text-primary"><?php echo esc($b['call_number']); ?></code>
-                    </div>
-                    <?php endif; ?>
                   </div>
                 </div>
-              </div>
-
-              <div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center small text-muted">
-                <span><i class="fa fa-fingerprint me-1"></i> <?php echo esc($b['archive_code']); ?></span>
-                <?php if (!empty($b['isbn'])): ?>
-                  <span>ISBN: <?php echo esc($b['isbn']); ?></span>
-                <?php endif; ?>
               </div>
             </div>
           </div>
@@ -233,13 +268,26 @@ $theme = get_setting('theme', 'light');
   <footer class="py-3 px-4 border-top text-muted small mt-auto" style="background: var(--bg-card);">
     <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
-        &copy; <?php echo date('Y'); ?> <strong><?php echo esc($schoolName); ?></strong> • Portal Katalog Perpustakaan Publik
+        &copy; <?php echo date('Y'); ?> <strong><?php echo esc($schoolName); ?></strong> • Perpustakaan Sekolah Digital
       </div>
       <div>
-        <span class="badge bg-secondary bg-opacity-10 text-secondary border">INLISLite & Europeana Standard</span>
+        <span class="badge bg-secondary bg-opacity-10 text-secondary border">Cloud Vision OCR & Levenshtein Distance</span>
       </div>
     </div>
   </footer>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+  <script>
+    if (window.anime) {
+      anime({
+        targets: '.book-showcase-card',
+        translateY: [18, 0],
+        opacity: [0, 1],
+        delay: anime.stagger(45),
+        duration: 480,
+        easing: 'easeOutQuad'
+      });
+    }
+  </script>
 </body>
 </html>

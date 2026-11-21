@@ -4,7 +4,7 @@ $pageTitle = $pageTitle ?? 'Digitalisasi Arsip Pustaka - SMPN 3 Gunungsindur';
 $theme = get_setting('theme', 'light');
 ?>
 <!doctype html>
-<html lang="id" data-theme="<?php echo esc($theme); ?>">
+<html lang="id" data-theme="<?php echo esc($theme); ?>" data-bs-theme="<?php echo esc($theme); ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -1,6 +1,6 @@
 <?php
-session_start();
-require_once 'includes/init.php';
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
 // 1. Mengambil Data Ringkasan (Statistik)
 $totalArsip = 0;
@@ -240,6 +240,33 @@ require_once 'partials/sidebar.php';
                                                 <hr class="my-1">
                                                 <strong>Teks Koreksi:</strong><br>
                                                 <span class="text-success"><?= nl2br(htmlspecialchars($uji['corrected_text'])); ?></span>
+                                                <?php
+                                                $wordDetails = !empty($uji['word_details_json']) ? json_decode($uji['word_details_json'], true) : [];
+                                                if (is_array($wordDetails) && count($wordDetails) > 0):
+                                                ?>
+                                                <hr class="my-2">
+                                                <strong>Matriks Perhitungan Kata (Levenshtein):</strong>
+                                                <table class="table table-sm table-bordered mt-1 mb-0" style="font-size:0.75rem;">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Kata Typo (OCR)</th>
+                                                            <th>Kamus Master</th>
+                                                            <th class="text-center">Distance</th>
+                                                            <th class="text-center">Similarity</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($wordDetails as $wd): ?>
+                                                        <tr>
+                                                            <td class="text-danger"><s><?= htmlspecialchars($wd['original'] ?? ''); ?></s></td>
+                                                            <td class="text-success fw-bold"><?= htmlspecialchars($wd['corrected'] ?? ''); ?></td>
+                                                            <td class="text-center"><?= htmlspecialchars((string)($wd['distance'] ?? '0')); ?></td>
+                                                            <td class="text-center"><?= htmlspecialchars((string)($wd['similarity'] ?? '100')); ?>%</td>
+                                                        </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                     </td>

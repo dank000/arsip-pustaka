@@ -6,18 +6,58 @@ require_role(['admin', 'petugas']);
 // Proses Simpan ke Katalog Arsip
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan_arsip'])) {
     try {
-        // Generate archive_code otomatis karena kolom ini wajib diisi di database
-        $archive_code = 'ARC-' . time();
-        
-        $no_induk = $_POST['no_induk'] ?? 'SIM-' . time();
-        $title = trim($_POST['judul']);
-        $author = trim($_POST['pengarang']);
-        $publisher = trim($_POST['penerbit']);
-        $publish_year = trim($_POST['tahun']);
+        $pdo = db();
+        $archive_code     = generate_archive_code($pdo);
+        $no_induk         = trim($_POST['no_induk'] ?? '') ?: ('SIM-' . time());
+        $title            = trim($_POST['judul'] ?? '') ?: 'Tanpa Judul';
+        $author           = trim($_POST['pengarang'] ?? '-');
+        $publisher        = trim($_POST['penerbit'] ?? '-');
+        $publish_location = trim($_POST['kota_terbit'] ?? '');
+        $publish_year     = trim($_POST['tahun'] ?? date('Y'));
+        $dewey_no         = trim($_POST['dewey_no'] ?? '');
+        $call_number      = trim($_POST['call_number'] ?? '');
+        $category         = trim($_POST['kategori'] ?? 'Koleksi Umum') ?: 'Koleksi Umum';
+        $total_count      = max(1, (int)($_POST['total_count'] ?? 1));
+        $scan_image_path  = trim($_POST['scan_image_path'] ?? '');
+        $ocr_raw_text     = trim($_POST['ocr_raw_text'] ?? '');
+        $ocr_corrected    = trim($_POST['ocr_corrected_text'] ?? '');
+        $avg_similarity   = (float)($_POST['avg_similarity'] ?? 100);
+        $userId           = current_user()['id'] ?? null;
 
-        // Tambahkan archive_code ke dalam query eksekusi
-        $stmt = db()->prepare("INSERT INTO archives (archive_code, no_induk, title, author, publisher, publish_year) VALUES (?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$archive_code, $no_induk, $title, $author, $publisher, $publish_year]);
+        $stmt = $pdo->prepare("
+            INSERT INTO archives 
+            (archive_code, no_induk, call_number, dewey_no, title, author, publisher, publish_location, publish_year, category, total_count, available_stock, scan_image_path, ocr_raw_text, ocr_corrected_text, avg_similarity, digitized_by, verified_by, verification_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')
+        ");
+        $stmt->execute([
+            $archive_code, $no_induk, $call_number, $dewey_no, $title, $author, $publisher, $publish_location, $publish_year,
+            $category, $total_count, $total_count, $scan_image_path, $ocr_raw_text, $ocr_corrected, $avg_similarity, $userId, $userId
+        ]);
+
+        // Auto-Learn: Masukkan kosakata judul & penerbit yang sudah valid ke Kamus Master
+        if (!empty($_POST['auto_learn'])) {
+            $stmtDict = $pdo->prepare("INSERT IGNORE INTO master_dictionary (word, field_type) VALUES (?, ?)");
+            foreach (preg_split('/\s+/', $title) as $w) {
+                $cleanW = preg_replace('/[^a-zA-Z]/', '', $w);
+                if ( strlen($cleanW) >= 4 ) {
+                    $stmtDict->execute([ucfirst(strtolower($cleanW)), 'judul']);
+                }
+            }
+            if ($publisher !== '' && $publisher !== '-') {
+                foreach (preg_split('/\s+/', $publisher) as $p) {
+                    $cleanP = preg_replace('/[^a-zA-Z]/', '', $p);
+                    if ( strlen($cleanP) >= 4 ) {
+                        $stmtDict->execute([ucfirst(strtolower($cleanP)), 'penerbit']);
+                    }
+                }
+            }
+        }
+
+        $newArchiveId = (int)$pdo->lastInsertId();
+        if ($scan_image_path !== '') {
+            $pdo->prepare("UPDATE ocr_levenshtein_logs SET archive_id = ? WHERE image_path = ?")
+                ->execute([$newArchiveId, $scan_image_path]);
+        }
 
         header("Location: arsip_buku.php?msg=saved_from_ocr");
         exit;
@@ -69,11 +109,15 @@ include __DIR__ . '/partials/sidebar.php';
               <div class="mb-3">
                 <label class="form-label small fw-semibold">Mode Pemrosesan OCR</label>
                 <select class="form-select form-select-sm" id="ocrMode" name="ocr_mode">
-                  <option value="simulasi" selected>Mode Simulasi (Tanpa API Key)</option>
-                  <option value="vision">Google Cloud Vision API</option>
+                  <option value="simulasi" selected>Mode Simulasi / Uji Levenshtein</option>
+                  <option value="vision">Google Cloud Vision API (Real OCR)</option>
                 </select>
+              </div>
+              <div class="mb-3" id="customSimulationBox">
+                <label class="form-label small fw-semibold">Teks Simulasi OCR (Opsional)</label>
+                <textarea class="form-control form-control-sm" id="customRawText" rows="4" placeholder="Kosongkan untuk memakai sampel buku induk acak, atau ketik teks dengan ejaan typo di sini (contoh:&#10;No Induk: 00415/PUST/2026&#10;Judul Buku: Ensiklopedi Sejrah Nusntara&#10;Pengarang: Moh. Yamin&#10;Penerbit: Erlanga&#10;Kota Terbit: Jakrta&#10;Tahun: 2025)"></textarea>
                 <div class="form-text text-muted mt-1" style="font-size:0.7rem; line-height: 1.2;">
-                  Mode Simulasi akan mengabaikan gambar yang diunggah dan menampilkan teks sampel acak (typo) untuk menguji rumus Levenshtein Distance.
+                  Memudahkan pengujian langsung rumus Levenshtein Distance pada saat sidang skripsi.
                 </div>
               </div>
               <div class="d-grid">
@@ -165,24 +209,96 @@ include __DIR__ . '/partials/sidebar.php';
                 </table>
               </div>
 
-              <div class="text-end mt-4">
-                <form method="POST" action="" class="d-inline-flex gap-2 justify-content-end w-100 mt-3">
-                    <!-- Input hidden ini akan diisi secara otomatis oleh JavaScript dari hasil ekstraksi OCR -->
-                    <input type="hidden" name="no_induk" id="input_no_induk" value="">
-                    <input type="hidden" name="judul" id="input_judul" value="">
-                    <input type="hidden" name="pengarang" id="input_pengarang" value="">
-                    <input type="hidden" name="penerbit" id="input_penerbit" value="">
-                    <input type="hidden" name="tahun" id="input_tahun" value="">
+              <!-- Form Verifikasi Metadata Buku Sebelum Masuk Katalog -->
+              <div class="mt-4 pt-3 border-top">
+                <h6 class="fw-bold mb-2 text-primary">
+                  <i class="fa fa-file-Pen me-1"></i> 3. Verifikasi & Pemetaan Data Buku Induk (Auto-Fill dari Levenshtein)
+                </h6>
+                <p class="small text-muted mb-3">
+                  Data di bawah ini diekstrak otomatis dari teks hasil koreksi Levenshtein. Anda dapat melengkapi DDC, Nomor Panggil, atau jumlah stok sebelum menyimpannya ke database katalog.
+                </p>
 
-                    <!-- Tombol Cetak menggunakan fungsi window.print() JavaScript -->
-                    <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
-                        <i class="bi bi-printer"></i> Cetak Matriks
-                    </button>
-                    
-                    <!-- Tombol Simpan (tipe submit agar form terkirim) -->
-                    <button type="submit" name="simpan_arsip" class="btn btn-primary" style="background-color: #800000; border-color: #800000;">
-                        <i class="bi bi-save"></i> Simpan ke Katalog Arsip
-                    </button>
+                <form method="POST" action="">
+                  <input type="hidden" name="scan_image_path" id="input_scan_image_path" value="">
+                  <input type="hidden" name="ocr_raw_text" id="input_ocr_raw_text" value="">
+                  <input type="hidden" name="ocr_corrected_text" id="input_ocr_corrected_text" value="">
+                  <input type="hidden" name="avg_similarity" id="input_avg_similarity" value="100">
+
+                  <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                      <label class="form-label small fw-semibold mb-1">Nomor Induk Buku</label>
+                      <input type="text" name="no_induk" id="input_no_induk" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-8">
+                      <label class="form-label small fw-semibold mb-1">Judul Buku (Hasil Koreksi)</label>
+                      <input type="text" name="judul" id="input_judul" class="form-control form-control-sm fw-semibold" required>
+                    </div>
+                    <div class="col-md-4">
+                      <label class="form-label small fw-semibold mb-1">Pengarang</label>
+                      <input type="text" name="pengarang" id="input_pengarang" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                      <label class="form-label small fw-semibold mb-1">Penerbit</label>
+                      <input type="text" name="penerbit" id="input_penerbit" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-2">
+                      <label class="form-label small fw-semibold mb-1">Kota Terbit</label>
+                      <input type="text" name="kota_terbit" id="input_kota_terbit" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-2">
+                      <label class="form-label small fw-semibold mb-1">Tahun</label>
+                      <input type="text" name="tahun" id="input_tahun" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label small fw-semibold mb-1">Klasifikasi DDC</label>
+                      <select name="dewey_no" id="input_dewey_no" class="form-select form-select-sm">
+                        <option value="000">000 - Umum & Komputer</option>
+                        <option value="100">100 - Filsafat & Psikologi</option>
+                        <option value="200">200 - Agama</option>
+                        <option value="300">300 - Ilmu Sosial & PPKn</option>
+                        <option value="400">400 - Bahasa</option>
+                        <option value="500" selected>500 - Sains & Matematika</option>
+                        <option value="600">600 - Teknologi & Terapan</option>
+                        <option value="700">700 - Seni & Olahraga</option>
+                        <option value="800">800 - Sastra</option>
+                        <option value="900">900 - Sejarah & Geografi</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label small fw-semibold mb-1">Nomor Panggil</label>
+                      <input type="text" name="call_number" id="input_call_number" class="form-control form-control-sm" placeholder="Otomatis / Manual">
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label small fw-semibold mb-1">Kategori Koleksi</label>
+                      <select name="kategori" id="input_kategori" class="form-select form-select-sm">
+                        <option value="Koleksi Umum">Koleksi Umum</option>
+                        <option value="Buku Paket">Buku Paket</option>
+                        <option value="Referensi">Referensi</option>
+                        <option value="Fiksi">Fiksi</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3">
+                      <label class="form-label small fw-semibold mb-1">Stok Fisik (Eks)</label>
+                      <input type="number" name="total_count" value="1" min="1" class="form-control form-control-sm" required>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" name="auto_learn" value="1" id="autoLearnCheck" checked>
+                      <label class="form-check-label small text-muted" for="autoLearnCheck">
+                        Pelajari kata baru dari judul/penerbit ini ke <strong>Kamus Master</strong> secara otomatis
+                      </label>
+                    </div>
+                    <div class="d-flex gap-2">
+                      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
+                        <i class="fa fa-print me-1"></i> Cetak Matriks
+                      </button>
+                      <button type="submit" name="simpan_arsip" class="btn btn-primary btn-sm px-4 fw-semibold">
+                        <i class="fa fa-save me-1"></i> Simpan ke Katalog Arsip
+                      </button>
+                    </div>
+                  </div>
                 </form>
               </div>
 
@@ -217,6 +333,10 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
     const formData = new FormData();
     formData.append('image_file', fileInput.files[0]);
     formData.append('ocr_mode', document.getElementById('ocrMode').value);
+    const customRaw = document.getElementById('customRawText');
+    if (customRaw && customRaw.value.trim() !== '') {
+        formData.append('custom_raw_text', customRaw.value.trim());
+    }
 
     document.getElementById('loadingIndicator').style.display = 'block';
     document.getElementById('resultContainer').style.display = 'none';
@@ -266,23 +386,57 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
 
             // Ekstrak data spesifik dari teks hasil koreksi untuk dimasukkan ke Database
             const lines = res.data.corrected_text.split('\n');
-            let extracted = { no_induk: '', judul: '', pengarang: '', penerbit: '', tahun: '' };
+            let extracted = { no_induk: '', judul: '', pengarang: '', penerbit: '', kota: '', tahun: '', kategori: 'Koleksi Umum' };
             
             lines.forEach(line => {
-                const textLower = line.toLowerCase();
-                if (textLower.includes('no induk:')) extracted.no_induk = line.split(':')[1].trim();
-                if (textLower.includes('judul buku:')) extracted.judul = line.split(':')[1].trim();
-                if (textLower.includes('pengarang:')) extracted.pengarang = line.split(':')[1].trim();
-                if (textLower.includes('penerbit:')) extracted.penerbit = line.split(':')[1].trim();
-                if (textLower.includes('tahun:')) extracted.tahun = line.split(':')[1].trim();
+                const idx = line.indexOf(':');
+                if (idx === -1) return;
+                const key = line.substring(0, idx).toLowerCase().trim();
+                const val = line.substring(idx + 1).trim();
+                if (key.includes('no induk')) extracted.no_induk = val;
+                else if (key.includes('judul')) extracted.judul = val;
+                else if (key.includes('pengarang')) extracted.pengarang = val;
+                else if (key.includes('penerbit')) extracted.penerbit = val;
+                else if (key.includes('kota')) extracted.kota = val;
+                else if (key.includes('tahun')) extracted.tahun = val;
+                else if (key.includes('kategori')) extracted.kategori = val;
             });
 
-            // Injeksi hasil ekstraksi ke form input tersembunyi
-            document.getElementById('input_no_induk').value = extracted.no_induk || ('SIM-' + Math.floor(Math.random()*1000));
+            // Jika teks OCR bebas (tidak memakai format "Judul Buku:"), ambil baris pertama/kedua sebagai judul
+            const nonEmptyLines = lines.map(l => l.trim()).filter(l => l !== '');
+            if (!extracted.judul && nonEmptyLines.length > 0) {
+                extracted.judul = nonEmptyLines.join(' ').substring(0, 150);
+            }
+
+            // Deteksi otomatis klasifikasi DDC berdasarkan kata kunci judul
+            const jLower = (extracted.judul || '').toLowerCase();
+            let autoDdc = '000';
+            if (jLower.includes('agama') || jLower.includes('islam')) autoDdc = '200';
+            else if (jLower.includes('pancasila') || jLower.includes('kewarganegaraan') || jLower.includes('sosial')) autoDdc = '300';
+            else if (jLower.includes('bahasa') || jLower.includes('kamus') || jLower.includes('inggris') || jLower.includes('sunda')) autoDdc = '400';
+            else if (jLower.includes('matematika') || jLower.includes('alam') || jLower.includes('sains') || jLower.includes('fisika') || jLower.includes('biologi')) autoDdc = '500';
+            else if (jLower.includes('seni') || jLower.includes('olahraga') || jLower.includes('prakarya')) autoDdc = '700';
+            else if (jLower.includes('sastra') || jLower.includes('novel')) autoDdc = '800';
+            else if (jLower.includes('sejarah') || jLower.includes('geografi') || jLower.includes('nusantara')) autoDdc = '900';
+
+            const authorInit = (extracted.pengarang && extracted.pengarang !== '-')
+                ? extracted.pengarang.replace(/[^a-zA-Z]/g, '').substring(0, 3).toUpperCase()
+                : 'PUS';
+            const titleInit = (extracted.judul || 'a').replace(/[^a-zA-Z]/g, '').substring(0, 1).toLowerCase();
+
+            document.getElementById('input_no_induk').value = extracted.no_induk || ('00' + Math.floor(100 + Math.random()*899) + '/PUST/' + new Date().getFullYear());
             document.getElementById('input_judul').value = extracted.judul || 'Tanpa Judul';
             document.getElementById('input_pengarang').value = extracted.pengarang || '-';
             document.getElementById('input_penerbit').value = extracted.penerbit || '-';
+            document.getElementById('input_kota_terbit').value = extracted.kota || 'Jakarta';
             document.getElementById('input_tahun').value = extracted.tahun || new Date().getFullYear();
+            document.getElementById('input_dewey_no').value = autoDdc;
+            document.getElementById('input_call_number').value = autoDdc + ' ' + authorInit + ' ' + titleInit;
+            document.getElementById('input_kategori').value = ['Koleksi Umum', 'Buku Paket', 'Referensi', 'Fiksi'].includes(extracted.kategori) ? extracted.kategori : 'Koleksi Umum';
+            document.getElementById('input_scan_image_path').value = res.image_path || '';
+            document.getElementById('input_ocr_raw_text').value = res.data.raw_text || '';
+            document.getElementById('input_ocr_corrected_text').value = res.data.corrected_text || '';
+            document.getElementById('input_avg_similarity').value = res.data.metrics.avg_similarity || 100;
 
         } else {
             alert('Error: ' + res.message);

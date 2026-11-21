@@ -1,16 +1,14 @@
 <?php
-// sirkulasi.php - Modul Sirkulasi Simpan-Pinjam Perpustakaan
+// sirkulasi.php - Modul Sirkulasi Simpan-Pinjam + Auto-Fill Data Siswa/Guru TU
 require_once __DIR__ . '/includes/init.php';
 require_login();
 
 $pdo = db();
-$msg = '';
 $err = '';
 
-// Otomatis tandai 'Terlambat' jika sudah lewat due_date dan belum kembali
 $pdo->query("UPDATE loans SET status = 'Terlambat' WHERE status = 'Dipinjam' AND due_date < CURDATE()");
 
-// 1. Proses Tambah Peminjaman Baru
+// 1. Proses Tambah Peminjaman Baru (beserta simpan otomatis anggota baru ke tabel members)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'borrow') {
     $archive_id    = (int)($_POST['archive_id'] ?? 0);
     $borrower_name = trim($_POST['borrower_name'] ?? '');
@@ -22,18 +20,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $notes         = trim($_POST['notes'] ?? '');
 
     if ($archive_id <= 0 || $borrower_name === '') {
-        $err = 'Pilih koleksi buku dan isi nama peminjam terlebih dahulu.';
+        $err = 'Pilih buku melalui kotak pencarian dan isi nama peminjam terlebih dahulu.';
     } else {
         try {
             $pdo->beginTransaction();
 
-            // Cek stok buku
             $stmtBook = $pdo->prepare("SELECT id, title, available_stock FROM archives WHERE id = ? FOR UPDATE");
             $stmtBook->execute([$archive_id]);
             $book = $stmtBook->fetch();
 
             if (!$book || (int)$book['available_stock'] <= 0) {
-                throw new Exception('Stok buku tidak mencukupi atau sedang dipinjam semua.');
+                throw new Exception('Stok buku ini sedang habis / dipinjam.');
             }
 
             $loan_code = generate_loan_code($pdo);
@@ -42,29 +39,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Dipinjam', ?, ?)
             ");
             $stmtIns->execute([
-                $loan_code,
-                $archive_id,
-                $borrower_name,
-                $borrower_id,
-                $borrower_role,
-                $class_name,
-                $loan_date,
-                $due_date,
-                $notes,
-                current_user()['id'] ?? null
+                $loan_code, $archive_id, $borrower_name, $borrower_id, $borrower_role,
+                $class_name, $loan_date, $due_date, $notes, current_user()['id'] ?? null
             ]);
 
-            // Kurangi stok tersedia (-1)
-            $stmtUpd = $pdo->prepare("UPDATE archives SET available_stock = available_stock - 1 WHERE id = ?");
-            $stmtUpd->execute([$archive_id]);
+            $pdo->prepare("UPDATE archives SET available_stock = available_stock - 1 WHERE id = ?")->execute([$archive_id]);
+
+            // Simpan/update otomatis ke master members jika ada NIS/NIP
+            if ($borrower_id !== '') {
+                $pdo->prepare("
+                    INSERT INTO members (nis_nip, fullname, member_type, class_name)
+                    VALUES (?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE fullname = VALUES(fullname), class_name = VALUES(class_name)
+                ")->execute([$borrower_id, $borrower_name, $borrower_role, $class_name]);
+            }
 
             $pdo->commit();
             header('Location: sirkulasi.php?msg=borrowed');
             exit;
         } catch (Exception $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
+            if ($pdo->inTransaction()) $pdo->rollBack();
             $err = $e->getMessage();
         }
     }
@@ -75,48 +69,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $loan_id = (int)($_POST['loan_id'] ?? 0);
     try {
         $pdo->beginTransaction();
-
         $stmtLoan = $pdo->prepare("SELECT * FROM loans WHERE id = ? FOR UPDATE");
         $stmtLoan->execute([$loan_id]);
         $loan = $stmtLoan->fetch();
 
-        if (!$loan || $loan['status'] === 'Kembali') {
-            throw new Exception('Data peminjaman tidak valid atau buku sudah dikembalikan.');
+        if ($loan && $loan['status'] !== 'Kembali') {
+            $today = date('Y-m-d');
+            $lateDays = strtotime($today) > strtotime($loan['due_date'])
+                ? (int)floor((strtotime($today) - strtotime($loan['due_date'])) / 86400) : 0;
+            $fine = $lateDays * 1000;
+
+            $pdo->prepare("UPDATE loans SET status = 'Kembali', return_date = ?, fine_amount = ? WHERE id = ?")
+                ->execute([$today, $fine, $loan_id]);
+            $pdo->prepare("UPDATE archives SET available_stock = LEAST(total_count, available_stock + 1) WHERE id = ?")
+                ->execute([$loan['archive_id']]);
         }
-
-        $today = date('Y-m-d');
-        $due   = $loan['due_date'];
-        $lateDays = 0;
-        if (strtotime($today) > strtotime($due)) {
-            $lateDays = (int)floor((strtotime($today) - strtotime($due)) / 86400);
-        }
-        $fine = $lateDays * 1000; // Denda edukasi Rp 1.000 / hari terlambat
-
-        $stmtRet = $pdo->prepare("UPDATE loans SET status = 'Kembali', return_date = ?, fine_amount = ? WHERE id = ?");
-        $stmtRet->execute([$today, $fine, $loan_id]);
-
-        // Kembalikan stok tersedia (+1)
-        $stmtStock = $pdo->prepare("UPDATE archives SET available_stock = LEAST(total_count, available_stock + 1) WHERE id = ?");
-        $stmtStock->execute([$loan['archive_id']]);
-
         $pdo->commit();
         header('Location: sirkulasi.php?msg=returned');
         exit;
     } catch (Exception $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
+        if ($pdo->inTransaction()) $pdo->rollBack();
         $err = $e->getMessage();
     }
 }
 
-// 3. Proses Hapus Riwayat Transaksi
+// 3. Proses Hapus Transaksi
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete') {
     $loan_id = (int)($_POST['loan_id'] ?? 0);
     $stmtLoan = $pdo->prepare("SELECT * FROM loans WHERE id = ?");
     $stmtLoan->execute([$loan_id]);
     $loan = $stmtLoan->fetch();
-
     if ($loan) {
         if ($loan['status'] !== 'Kembali') {
             $pdo->prepare("UPDATE archives SET available_stock = LEAST(total_count, available_stock + 1) WHERE id = ?")
@@ -128,18 +110,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit;
 }
 
-// Statistik Ringkas Sirkulasi
 $statActive   = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Dipinjam'")->fetchColumn();
 $statOverdue  = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Terlambat'")->fetchColumn();
 $statReturned = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Kembali'")->fetchColumn();
-$statAvailBk  = (int)$pdo->query("SELECT COALESCE(SUM(available_stock), 0) FROM archives")->fetchColumn();
+$totalMembers = 0;
+try { $totalMembers = (int)$pdo->query("SELECT COUNT(*) FROM members")->fetchColumn(); } catch (Exception $e) {}
 
-// Filter & Pencarian Tabel Sirkulasi
 $filterStatus = trim($_GET['status'] ?? '');
 $q            = trim($_GET['q'] ?? '');
-
-$where  = ['1=1'];
-$params = [];
+$where        = ['1=1'];
+$params       = [];
 
 if ($filterStatus !== '' && in_array($filterStatus, ['Dipinjam', 'Terlambat', 'Kembali'], true)) {
     $where[]  = 'l.status = ?';
@@ -151,24 +131,23 @@ if ($q !== '') {
     array_push($params, $like, $like, $like, $like, $like);
 }
 
-$sqlLoans = "
-    SELECT l.*, a.title, a.no_induk, a.call_number
+$stmtList = $pdo->prepare("
+    SELECT l.*, a.title, a.no_induk
     FROM loans l
     JOIN archives a ON a.id = l.archive_id
     WHERE " . implode(' AND ', $where) . "
     ORDER BY FIELD(l.status, 'Terlambat', 'Dipinjam', 'Kembali'), l.id DESC
-";
-$stmtList = $pdo->prepare($sqlLoans);
+");
 $stmtList->execute($params);
 $loans = $stmtList->fetchAll();
 
-// Daftar buku yang stoknya tersedia untuk dropdown modal pinjam
-$availBooks = $pdo->query("
-    SELECT id, no_induk, title, author, available_stock
-    FROM archives
-    WHERE available_stock > 0 AND condition_status = 'Tersedia'
-    ORDER BY title ASC
-")->fetchAll();
+// Jika diarahkan dari tombol Pinjam di arsip_buku.php (?book_id=X)
+$preselectedBook = null;
+if (!empty($_GET['book_id'])) {
+    $stmtPre = $pdo->prepare("SELECT id, no_induk, title, available_stock FROM archives WHERE id = ?");
+    $stmtPre->execute([(int)$_GET['book_id']]);
+    $preselectedBook = $stmtPre->fetch();
+}
 
 $pageTitle = 'Sirkulasi Peminjaman Buku - SMPN 3 Gunungsindur';
 $active = 'sirkulasi';
@@ -180,9 +159,12 @@ include __DIR__ . '/partials/sidebar.php';
   <nav class="top-navbar d-flex justify-content-between align-items-center">
     <div>
       <span class="fw-semibold">Sirkulasi Simpan-Pinjam Pustaka</span>
-      <span class="text-muted small ms-2 d-none d-md-inline">| Administrasi Peminjaman & Pengembalian Buku</span>
+      <span class="text-muted small ms-2 d-none d-md-inline">| Terintegrasi Database Siswa & Guru (TU)</span>
     </div>
     <div class="d-flex align-items-center gap-2">
+      <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalDataAnggotaTU">
+        <i class="fa fa-file-excel me-1"></i> Data Siswa/Guru (<?php echo number_format($totalMembers); ?>)
+      </button>
       <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalPinjamBaru">
         <i class="fa fa-plus-circle me-1"></i> Transaksi Pinjam Baru
       </button>
@@ -194,9 +176,10 @@ include __DIR__ . '/partials/sidebar.php';
       <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
         <i class="fa fa-check-circle me-1"></i>
         <?php
-          if ($_GET['msg'] === 'borrowed') echo 'Transaksi peminjaman berhasil disimpan dan stok buku otomatis dikurangi.';
-          elseif ($_GET['msg'] === 'returned') echo 'Buku telah dikembalikan dan stok tersedia otomatis diperbarui.';
+          if ($_GET['msg'] === 'borrowed') echo 'Transaksi peminjaman berhasil disimpan & stok buku otomatis dikurangi.';
+          elseif ($_GET['msg'] === 'returned') echo 'Buku telah dikembalikan & stok tersedia otomatis diperbarui.';
           elseif ($_GET['msg'] === 'deleted') echo 'Data riwayat sirkulasi berhasil dihapus.';
+          elseif ($_GET['msg'] === 'member_imported') echo 'Berhasil mengimpor ' . (int)($_GET['count'] ?? 0) . ' data Siswa/Guru ke database perpustakaan!';
         ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
       </div>
@@ -209,7 +192,7 @@ include __DIR__ . '/partials/sidebar.php';
       </div>
     <?php endif; ?>
 
-    <!-- 4 Kartu Ringkasan Sirkulasi -->
+    <!-- 4 Kartu Ringkasan -->
     <div class="row g-3 mb-4">
       <div class="col-md-3">
         <div class="card shadow-sm p-3">
@@ -237,10 +220,10 @@ include __DIR__ . '/partials/sidebar.php';
       </div>
       <div class="col-md-3">
         <div class="card shadow-sm p-3">
-          <i class="fa fa-boxes-stacked card-stat-icon text-info"></i>
-          <h6 class="text-muted small mb-1">Eksemplar Siap Pinjam</h6>
-          <h3 class="fw-bold mb-0"><?php echo number_format($statAvailBk); ?></h3>
-          <small class="text-muted">Stok tersedia di rak</small>
+          <i class="fa fa-id-card card-stat-icon text-info"></i>
+          <h6 class="text-muted small mb-1">Database Anggota TU</h6>
+          <h3 class="fw-bold mb-0"><?php echo number_format($totalMembers); ?></h3>
+          <small class="text-muted">Siswa & Guru terdaftar</small>
         </div>
       </div>
     </div>
@@ -286,7 +269,7 @@ include __DIR__ . '/partials/sidebar.php';
               <th>Batas Kembali</th>
               <th>Tgl Kembali</th>
               <th class="text-center">Status</th>
-              <th class="text-center">Aksi</th>
+              <th class="text-center" style="width: 150px;">Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -304,7 +287,7 @@ include __DIR__ . '/partials/sidebar.php';
                   elseif ($l['status'] === 'Kembali') $badge = 'bg-success';
                 ?>
                 <tr>
-                  <td class="fw-semibold small"><code><?php echo esc($l['loan_code']); ?></code></td>
+                  <td class="fw-semibold small text-nowrap"><code><?php echo esc($l['loan_code']); ?></code></td>
                   <td>
                     <div class="fw-semibold"><?php echo esc($l['borrower_name']); ?></div>
                     <small class="text-muted">
@@ -317,9 +300,9 @@ include __DIR__ . '/partials/sidebar.php';
                     <div class="fw-semibold"><?php echo esc($l['title']); ?></div>
                     <small class="text-muted">No. Induk: <?php echo esc($l['no_induk']); ?></small>
                   </td>
-                  <td class="small"><?php echo date('d/m/Y', strtotime($l['loan_date'])); ?></td>
-                  <td class="small fw-semibold"><?php echo date('d/m/Y', strtotime($l['due_date'])); ?></td>
-                  <td class="small">
+                  <td class="small text-nowrap"><?php echo date('d/m/Y', strtotime($l['loan_date'])); ?></td>
+                  <td class="small fw-semibold text-nowrap"><?php echo date('d/m/Y', strtotime($l['due_date'])); ?></td>
+                  <td class="small text-nowrap">
                     <?php if ($l['return_date']): ?>
                       <?php echo date('d/m/Y', strtotime($l['return_date'])); ?>
                       <?php if ((int)$l['fine_amount'] > 0): ?>
@@ -330,23 +313,23 @@ include __DIR__ . '/partials/sidebar.php';
                     <?php endif; ?>
                   </td>
                   <td class="text-center">
-                    <span class="badge <?php echo $badge; ?>"><?php echo esc($l['status']); ?></span>
+                    <span class="badge rounded-pill <?php echo $badge; ?>"><?php echo esc($l['status']); ?></span>
                   </td>
                   <td class="text-center">
-                    <div class="d-flex justify-content-center gap-1">
+                    <div class="action-btn-group">
                       <?php if ($l['status'] !== 'Kembali'): ?>
-                        <form method="post" onsubmit="return confirm('Konfirmasi buku ini telah dikembalikan ke perpustakaan?');">
+                        <form method="post" class="d-inline" onsubmit="return confirm('Konfirmasi buku ini telah dikembalikan?');">
                           <input type="hidden" name="action" value="return">
                           <input type="hidden" name="loan_id" value="<?php echo (int)$l['id']; ?>">
-                          <button type="submit" class="btn btn-sm btn-success" title="Tandai Kembali">
-                            <i class="fa fa-rotate-left me-1"></i> Kembali
+                          <button type="submit" class="btn btn-success" title="Kembalikan Buku">
+                            <i class="fa fa-check me-1"></i> Selesai
                           </button>
                         </form>
                       <?php endif; ?>
-                      <form method="post" onsubmit="return confirm('Hapus catatan transaksi ini?');">
+                      <form method="post" class="d-inline" onsubmit="return confirm('Hapus catatan transaksi ini?');">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="loan_id" value="<?php echo (int)$l['id']; ?>">
-                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus">
+                        <button type="submit" class="btn btn-outline-danger" title="Hapus Transaksi">
                           <i class="fa fa-trash"></i>
                         </button>
                       </form>
@@ -361,7 +344,7 @@ include __DIR__ . '/partials/sidebar.php';
     </div>
   </div>
 
-<!-- Modal Tambah Transaksi Peminjaman -->
+<!-- Modal Tambah Transaksi Peminjaman (Dengan Live-Search Buku & Auto-Fill Siswa/Guru) -->
 <div class="modal fade" id="modalPinjamBaru" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-centered">
     <form method="post" class="modal-content">
@@ -372,47 +355,62 @@ include __DIR__ . '/partials/sidebar.php';
       </div>
       <div class="modal-body">
         <div class="row g-3">
-          <div class="col-12">
-            <label class="form-label fw-semibold">Pilih Buku dari Katalog (Hanya menampilkan stok > 0)</label>
-            <select name="archive_id" class="form-select" required>
-              <option value="">-- Pilih Judul / Nomor Induk Buku --</option>
-              <?php foreach ($availBooks as $ab): ?>
-                <option value="<?php echo (int)$ab['id']; ?>">
-                  [<?php echo esc($ab['no_induk']); ?>] <?php echo esc($ab['title']); ?> — (Tersedia: <?php echo (int)$ab['available_stock']; ?> eks)
-                </option>
-              <?php endforeach; ?>
-            </select>
+          <!-- 1. Pencarian Buku Cerdas (Bukan Dropdown Panjang) -->
+          <div class="col-12 position-relative">
+            <label class="form-label fw-semibold">
+              1. Cari & Pilih Buku <span class="text-muted fw-normal small">(Ketik judul, pengarang, atau nomor induk)</span>
+            </label>
+            <div class="input-group">
+              <span class="input-group-text"><i class="fa fa-search"></i></span>
+              <input type="text" id="bookSearchInput" class="form-control" autocomplete="off"
+                     placeholder="Ketik minimal 1 huruf untuk mencari koleksi buku yang tersedia..."
+                     value="<?php echo $preselectedBook ? esc('[' . $preselectedBook['no_induk'] . '] ' . $preselectedBook['title']) : ''; ?>" required>
+              <button type="button" class="btn btn-outline-secondary" id="clearBookBtn" title="Ganti Buku"><i class="fa fa-times"></i></button>
+            </div>
+            <input type="hidden" name="archive_id" id="selectedArchiveId" value="<?php echo $preselectedBook ? (int)$preselectedBook['id'] : ''; ?>">
+            <div id="bookSearchResults" class="search-Result-box"></div>
+          </div>
+
+          <!-- 2. Pencarian Cepat Auto-Fill Siswa / Guru dari Wadah TU -->
+          <div class="col-12 position-relative">
+            <label class="form-label fw-semibold text-info">
+              <i class="fa fa-bolt me-1"></i> 2. Cari Cepat Siswa / Guru (Auto-Fill dari Data TU)
+            </label>
+            <input type="text" id="memberSearchInput" class="form-control" autocomplete="off"
+                   placeholder="Ketik Nama Siswa/Guru, NIS, NISN, atau Kelas (data di bawah akan terisi otomatis)...">
+            <div id="memberSearchResults" class="search-Result-box"></div>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label fw-semibold small">Nama Lengkap Peminjam</label>
+            <input type="text" name="borrower_name" id="inputBorrowerName" class="form-control" placeholder="Terisi otomatis / ketik manual" required>
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-semibold">Nama Lengkap Peminjam</label>
-            <input type="text" name="borrower_name" class="form-control" placeholder="Nama Siswa atau Guru" required>
+            <label class="form-label fw-semibold small">NIS / NISN / NIP</label>
+            <input type="text" name="borrower_id" id="inputBorrowerId" class="form-control" placeholder="Nomor Induk Siswa / NIP">
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-semibold">NIS / NIP</label>
-            <input type="text" name="borrower_id" class="form-control" placeholder="Nomor Induk Siswa / NIP">
-          </div>
-          <div class="col-md-6">
-            <label class="form-label fw-semibold">Kategori Peminjam</label>
-            <select name="borrower_role" class="form-select">
+            <label class="form-label fw-semibold small">Kategori Peminjam</label>
+            <select name="borrower_role" id="inputBorrowerRole" class="form-select">
               <option value="Siswa">Siswa</option>
-              <option value="Guru">Guru / Staf</option>
+              <option value="Guru">Guru / Staf TU</option>
             </select>
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-semibold">Kelas / Jabatan</label>
-            <input type="text" name="class_name" class="form-control" placeholder="Contoh: Kelas 8.3 / Guru Bahasa Sunda">
+            <label class="form-label fw-semibold small">Kelas / Jabatan</label>
+            <input type="text" name="class_name" id="inputClassName" class="form-control" placeholder="Contoh: Kelas 8.3 / Guru Bahasa Sunda">
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-semibold">Tanggal Pinjam</label>
+            <label class="form-label fw-semibold small">Tanggal Pinjam</label>
             <input type="date" name="loan_date" value="<?php echo date('Y-m-d'); ?>" class="form-control" required>
           </div>
           <div class="col-md-6">
-            <label class="form-label fw-semibold">Batas Tanggal Kembali</label>
+            <label class="form-label fw-semibold small">Batas Tanggal Kembali</label>
             <input type="date" name="due_date" value="<?php echo date('Y-m-d', strtotime('+7 days')); ?>" class="form-control" required>
           </div>
           <div class="col-12">
-            <label class="form-label fw-semibold">CatatanKondisi Buku (Opsional)</label>
-            <input type="text" name="notes" class="form-control" placeholder="Contoh: Dipinjam untuk referensi tugas sekolah">
+            <label class="form-label fw-semibold small">Catatan Peminjaman (Opsional)</label>
+            <input type="text" name="notes" class="form-control" placeholder="Contoh: Dipinjam untuk referensi pelajaran">
           </div>
         </div>
       </div>
@@ -423,5 +421,136 @@ include __DIR__ . '/partials/sidebar.php';
     </form>
   </div>
 </div>
+
+<!-- Modal Wadah Database Siswa & Guru (Tata Usaha) -->
+<div class="modal fade" id="modalDataAnggotaTU" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" action="ajax_excel_handler.php" enctype="multipart/form-data" class="modal-content">
+      <input type="hidden" name="action" value="import_members_xlsx">
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="fa fa-users-rectangle text-success me-2"></i> Database Siswa & Guru (Wadah Data TU)</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted mb-3">
+          Unggah file Excel (<code>.xlsx</code>) data induk siswa/guru dari Tata Usaha agar saat transaksi peminjaman cukup mengetik potongan Nama/NIS/NISN dan kolom lainnya terisi otomatis.
+        </p>
+        <div class="d-grid mb-3">
+          <a href="ajax_excel_handler.php?action=export_members_xlsx" class="btn btn-outline-primary btn-sm">
+            <i class="fa fa-download me-1"></i> Download Template / Data Siswa & Guru (.xlsx)
+          </a>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Upload File Excel Data Siswa/Guru (.xlsx)</label>
+          <input type="file" name="member_excel" accept=".xlsx,.xls" class="form-control form-control-sm" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+        <button type="submit" class="btn btn-success btn-sm px-3"><i class="fa fa-upload me-1"></i> Import Data TU</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // 1. Live Search Buku
+  const bookInput = document.getElementById('bookSearchInput');
+  const bookBox   = document.getElementById('bookSearchResults');
+  const bookIdEl  = document.getElementById('selectedArchiveId');
+  const clearBtn  = document.getElementById('clearBookBtn');
+
+  function fetchBooks(query) {
+    fetch('ajax_excel_handler.php?action=search_books&q=' + encodeURIComponent(query))
+      .then(r => r.json())
+      .then(list => {
+        bookBox.innerHTML = '';
+        if (!list.length) {
+          bookBox.innerHTML = '<div class="p-2 small text-muted text-center">Buku tidak ditemukan / stok sedang dipinjam semua.</div>';
+        } else {
+          list.forEach(b => {
+            const div = document.createElement('div');
+            div.className = 'search-result-item';
+            div.innerHTML = `
+              <div class="d-flex justify-content-between align-items-center">
+                <strong class="small">${b.title}</strong>
+                <span class="badge bg-success">Stok: ${b.available_stock}/${b.total_count}</span>
+              </div>
+              <small class="text-muted">No. Induk: ${b.no_induk} • ${b.category || 'Koleksi Umum'}</small>
+            `;
+            div.addEventListener('click', function () {
+              bookIdEl.value = b.id;
+              bookInput.value = `[${b.no_induk}] ${b.title} (Stok: ${b.available_stock})`;
+              bookBox.style.display = 'none';
+            });
+            bookBox.appendChild(div);
+          });
+        }
+        bookBox.style.display = 'block';
+      });
+  }
+
+  bookInput.addEventListener('focus', () => fetchBooks(bookInput.value.replace(/^\[.*?\]\s*/, '')));
+  bookInput.addEventListener('input', () => {
+    bookIdEl.value = '';
+    fetchBooks(bookInput.value);
+  });
+  clearBtn.addEventListener('click', () => {
+    bookInput.value = '';
+    bookIdEl.value = '';
+    bookInput.focus();
+  });
+
+  // 2. Live Search & Auto-Fill Siswa/Guru dari Database TU
+  const memInput = document.getElementById('memberSearchInput');
+  const memBox   = document.getElementById('memberSearchResults');
+
+  function fetchMembers(query) {
+    fetch('ajax_excel_handler.php?action=search_members&q=' + encodeURIComponent(query))
+      .then(r => r.json())
+      .then(list => {
+        memBox.innerHTML = '';
+        if (!list.length) {
+          memBox.innerHTML = '<div class="p-2 small text-muted text-center">Tidak ditemukan di database TU. Silakan isi langsung di bawah (otomatis tersimpan).</div>';
+        } else {
+          list.forEach(m => {
+            const div = document.createElement('div');
+            div.className = 'search-result-item';
+            div.innerHTML = `
+              <div class="d-flex justify-content-between">
+                <strong class="small">${m.fullname}</strong>
+                <span class="badge bg-info text-dark">${m.class_name}</span>
+              </div>
+              <small class="text-muted">NIS/NIP: ${m.nis_nip} ${m.nisn && m.nisn !== '-' ? '• NISN: ' + m.nisn : ''} (${m.member_type})</small>
+            `;
+            div.addEventListener('click', function () {
+              document.getElementById('inputBorrowerName').value = m.fullname;
+              document.getElementById('inputBorrowerId').value   = m.nis_nip;
+              document.getElementById('inputBorrowerRole').value = m.member_type;
+              document.getElementById('inputClassName').value    = m.class_name;
+              memInput.value = `${m.fullname} (${m.class_name})`;
+              memBox.style.display = 'none';
+            });
+            memBox.appendChild(div);
+          });
+        }
+        memBox.style.display = 'block';
+      });
+  }
+
+  memInput.addEventListener('focus', () => fetchMembers(memInput.value));
+  memInput.addEventListener('input', () => fetchMembers(memInput.value));
+
+  document.addEventListener('click', function (e) {
+    if (!bookInput.contains(e.target) && !bookBox.contains(e.target)) bookBox.style.display = 'none';
+    if (!memInput.contains(e.target) && !memBox.contains(e.target)) memBox.style.display = 'none';
+  });
+
+  <?php if ($preselectedBook): ?>
+  new bootstrap.Modal(document.getElementById('modalPinjamBaru')).show();
+  <?php endif; ?>
+});
+</script>
 
 <?php include __DIR__ . '/partials/footer.php'; ?>

@@ -11,7 +11,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$config = require __DIR__ . '/config/vision_config.php';
+$config = file_exists(__DIR__ . '/config/vision_config.php') ? (require __DIR__ . '/config/vision_config.php') : [];
+$dbApiKey = get_setting('google_vision_api_key', '');
+if ($dbApiKey !== '') {
+    $config['api_key'] = $dbApiKey;
+    $config['api_url'] = 'https://vision.googleapis.com/v1/images:annotate?key=' . urlencode($dbApiKey);
+}
 $ocrMode = $_POST['ocr_mode'] ?? 'vision'; // 'vision' atau 'simulasi'
 
 $base64Image = '';

@@ -104,6 +104,59 @@ include __DIR__ . '/partials/sidebar.php';
       </div>
     </div>
 
+    <?php
+      // Data ringkas untuk Shadcn-style Chart
+      $catStats = $pdo->query("SELECT COALESCE(NULLIF(category,''), 'Koleksi Umum') AS cat, SUM(total_count) AS qty FROM archives GROUP BY cat")->fetchAll();
+      $catLabels = array_column($catStats, 'cat');
+      $catValues = array_map('intval', array_column($catStats, 'qty'));
+    ?>
+    <!-- Shadcn-Style Visual Analytics -->
+    <div class="row g-4 mb-4">
+      <div class="col-12">
+        <div class="card shadow-sm p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <h6 class="fw-bold mb-0"><i class="fa fa-chart-simple text-primary me-2"></i> Distribusi Koleksi Berdasarkan Jenis Buku</h6>
+              <small class="text-muted">Visualisasi komposisi eksemplar buku perpustakaan secara real-time</small>
+            </div>
+          </div>
+          <div style="height: 210px;">
+            <canvas id="shadcnBookChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', function() {
+        const ctx = document.getElementById('shadcnBookChart');
+        if (!ctx) return;
+        const isDark = document.body.classList.contains('dark');
+        new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: <?php echo json_encode($catLabels ?: ['Buku Paket Siswa', 'Buku Guru', 'Buku Non-Pelajaran']); ?>,
+            datasets: [{
+              label: 'Total Eksemplar',
+              data: <?php echo json_encode($catValues ?: [0, 0, 0]); ?>,
+              backgroundColor: isDark ? 'rgba(59, 130, 246, 0.85)' : 'rgba(37, 99, 235, 0.85)',
+              borderRadius: 8,
+              maxBarThickness: 48
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: isDark ? '#cbd5e1' : '#64748b' } },
+              y: { beginAtZero: true, grid: { color: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }, ticks: { precision: 0, color: isDark ? '#cbd5e1' : '#64748b' } }
+            }
+          }
+        });
+      });
+    </script>
+
     <!-- Log Pengujian Terakhir & Visi Misi Perpustakaan -->
     <div class="row g-4">
       <div class="col-lg-8">

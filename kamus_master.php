@@ -1,8 +1,6 @@
 <?php
-session_start();
-require_once 'includes/init.php'; // Menyesuaikan path koneksi dengan struktur folder Anda
-
-/** @var mysqli $conn */
+require_once __DIR__ . '/includes/init.php';
+require_role(['admin', 'petugas']);
 
 // Proses CRUD menggunakan fungsi db() PDO
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
@@ -133,9 +131,12 @@ require_once 'partials/sidebar.php';
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Tipe Kolom (Field Type)</label>
                         <select name="field_type" class="form-select" required>
-                            <option value="penerbit" <?= $row['field_type'] == 'penerbit' ? 'selected' : ''; ?>>Penerbit</option>
+                            <option value="judul" <?= $row['field_type'] == 'judul' ? 'selected' : ''; ?>>Judul Buku</option>
                             <option value="pengarang" <?= $row['field_type'] == 'pengarang' ? 'selected' : ''; ?>>Pengarang</option>
-                            <option value="judul" <?= $row['field_type'] == 'judul' ? 'selected' : ''; ?>>Judul Umum</option>
+                            <option value="penerbit" <?= $row['field_type'] == 'penerbit' ? 'selected' : ''; ?>>Penerbit</option>
+                            <option value="kota" <?= $row['field_type'] == 'kota' ? 'selected' : ''; ?>>Kota Terbit</option>
+                            <option value="kategori" <?= $row['field_type'] == 'kategori' ? 'selected' : ''; ?>>Kategori</option>
+                            <option value="umum" <?= $row['field_type'] == 'umum' ? 'selected' : ''; ?>>Kosakata Umum</option>
                         </select>
                     </div>
                 </div>
@@ -183,9 +184,12 @@ require_once 'partials/sidebar.php';
                     <label>Tipe Kolom</label>
                     <select name="field_type" class="form-select" required>
                         <option value="">-- Pilih Tipe --</option>
-                        <option value="penerbit">Penerbit</option>
+                        <option value="judul">Judul Buku</option>
                         <option value="pengarang">Pengarang</option>
-                        <option value="judul">Judul Umum</option>
+                        <option value="penerbit">Penerbit</option>
+                        <option value="kota">Kota Terbit</option>
+                        <option value="kategori">Kategori</option>
+                        <option value="umum">Kosakata Umum</option>
                     </select>
                 </div>
             </div>

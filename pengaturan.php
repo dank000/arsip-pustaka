@@ -160,11 +160,18 @@ include __DIR__ . '/partials/sidebar.php';
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-semibold small">Tema Antarmuka (Mode Tampilan)</label>
-              <select name="theme" class="form-select">
-                <option value="light" <?php echo $cfgTheme === 'light' ? 'selected' : ''; ?>>☀️ Light Mode (Terang - Default)</option>
-                <option value="dark" <?php echo $cfgTheme === 'dark' ? 'selected' : ''; ?>>🌙 Dark Mode (Gelap)</option>
-              </select>
+              <label class="form-label fw-semibold small d-block">Tema Antarmuka (Mode Terang / Gelap)</label>
+              <div class="d-flex align-items-center justify-content-between p-2 border rounded-3">
+                <span class="small">
+                  <?php echo $cfgTheme === 'dark' ? '🌙 <strong>Dark Mode</strong> Aktif' : '☀️ <strong>Light Mode</strong> Aktif'; ?>
+                </span>
+                <a href="pengaturan.php?toggle_theme=1" class="theme-swipe-switch" title="Geser untuk mengganti tema secara instan">
+                  <span class="swipe-icon text-warning"><i class="fa fa-sun"></i></span>
+                  <span class="swipe-icon text-info"><i class="fa fa-moon"></i></span>
+                  <span class="swipe-thumb"></span>
+                </a>
+              </div>
+              <input type="hidden" name="theme" value="<?php echo esc($cfgTheme); ?>">
             </div>
 
             <div class="mb-3">

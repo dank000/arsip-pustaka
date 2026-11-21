@@ -68,9 +68,11 @@ function process_levenshtein_correction(PDO $pdo, string $rawText): array {
             }
         }
 
-        // Jika ditemukan kata yang mirip dan perlu dikoreksi
-        if ($minDistance !== -1 && $minDistance > 0) {
-            $similarity = get_similarity_percentage($token, $bestMatch, $minDistance);
+        // Hitung similarity dulu sebelum memutuskan koreksi
+$similarity = ($minDistance !== -1) ? get_similarity_percentage($token, $bestMatch, $minDistance) : 0;
+
+        // Hanya koreksi jika jarak > 0 DAN kemiripan minimal 70%
+        if ($minDistance !== -1 && $minDistance > 0 && $similarity >= 70.0) {
             $correctedCount++;
             
             $matrixDetails[] = [

@@ -14,9 +14,14 @@ body.dark {
   --bg-body: #0b1120;
   --bg-card: #1e293b;
   --bg-sidebar: #090d16;
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
+  --text-main: #f8fafc;
+  --text-muted: #cbd5e1;
   --border-color: #334155;
+  --bs-body-bg: #0b1120;
+  --bs-body-color: #f8fafc;
+  --bs-secondary-color: #cbd5e1;
+  --bs-tertiary-bg: #0f172a;
+  --bs-border-color: #334155;
 }
 
 body.app-layout {
@@ -133,6 +138,290 @@ body.app-layout {
   inset: 0;
   background: rgba(15, 23, 42, 0.55);
   z-index: 1035;
+}
+
+/* Penyesuaian Komponen & Kontras Teks Penuh pada Dark Mode */
+body.dark,
+body.dark .card,
+body.dark .top-navbar,
+body.dark footer {
+  color: #f8fafc !important;
+}
+
+/* Perbaikan utama: paksa semua .text-muted dan .text-secondary menjadi abu-abu terang di Dark Mode */
+body.dark .text-muted,
+body.dark .text-secondary,
+body.dark .form-text,
+body.dark small.text-muted,
+body.dark p.text-muted,
+body.dark div.text-muted,
+body.dark span.text-muted {
+  color: #cbd5e1 !important;
+}
+
+body.dark .card h1,
+body.dark .card h2,
+body.dark .card h3,
+body.dark .card h4,
+body.dark .card h5,
+body.dark .card h6,
+body.dark .card strong,
+body.dark .card b {
+  color: #ffffff !important;
+}
+
+body.dark .bg-white,
+body.dark .card-header,
+body.dark .card-header.bg-white,
+body.dark .tab-content.bg-white,
+body.dark .modal-content {
+  background-color: var(--bg-card) !important;
+  color: var(--text-main) !important;
+  border-color: var(--border-color) !important;
+}
+
+body.dark .bg-light,
+body.dark .modal-header.bg-light,
+body.dark .modal-footer.bg-light,
+body.dark .alert-secondary {
+  background-color: #0f172a !important;
+  color: #e2e8f0 !important;
+  border-color: var(--border-color) !important;
+}
+
+/* Textarea khusus hasil OCR di scan_ocr.php agar tidak putih silau */
+body.dark #rawText {
+  background-color: rgba(239, 68, 68, 0.12) !important;
+  color: #fca5a5 !important;
+  border-color: rgba(239, 68, 68, 0.35) !important;
+}
+
+body.dark #correctedText {
+  background-color: rgba(34, 197, 94, 0.12) !important;
+  color: #86efac !important;
+  border-color: rgba(34, 197, 94, 0.35) !important;
+}
+
+body.dark .text-dark:not(.badge):not(.btn),
+body.dark .text-maroon {
+  color: #f8fafc !important;
+}
+
+body.dark code {
+  color: #38bdf8 !important;
+}
+
+/* Badge & Tombol Outline agar tetap terbaca jelas di atas background gelap */
+body.dark .badge.bg-primary.bg-opacity-10 {
+  background-color: rgba(59, 130, 246, 0.22) !important;
+  color: #93c5fd !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
+}
+
+body.dark .badge.bg-secondary.bg-opacity-10 {
+  background-color: rgba(148, 163, 184, 0.18) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+}
+
+body.dark .btn-outline-secondary {
+  color: #cbd5e1 !important;
+  border-color: #475569 !important;
+}
+
+body.dark .btn-outline-secondary:hover {
+  background-color: #334155 !important;
+  color: #ffffff !important;
+}
+
+body.dark .nav-tabs .nav-link.text-muted {
+  color: #94a3b8 !important;
+}
+
+body.dark .nav-tabs .nav-link.active {
+  color: #60a5fa !important;
+  border-color: #3b82f6 !important;
+}
+
+/* Tabel pada Dark Mode */
+body.dark .table {
+  --bs-table-color: #f1f5f9;
+  --bs-table-bg: transparent;
+  --bs-table-border-color: #334155;
+  --bs-table-striped-color: #f1f5f9;
+  --bs-table-striped-bg: rgba(255, 255, 255, 0.03);
+  --bs-table-hover-color: #ffffff;
+  --bs-table-hover-bg: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9 !important;
+  border-color: var(--border-color) !important;
+}
+
+body.dark .table-light th,
+body.dark .table-light td,
+body.dark thead.table-light,
+body.dark thead.table-primary th {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: var(--border-color) !important;
+}
+
+body.dark .form-control,
+body.dark .form-select,
+body.dark .input-group-text {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+body.dark .form-control::placeholder {
+  color: #94a3b8 !important;
+}
+
+body.dark .border,
+body.dark .border-top,
+body.dark .border-bottom {
+  border-color: var(--border-color) !important;
+}
+
+/* 1. Komponen Swipe Toggle Switch (Light / Dark Mode) */
+.theme-switch-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-swipe-switch {
+  position: relative;
+  width: 62px;
+  height: 32px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  padding: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid #cbd5e1;
+  transition:
+    background 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.3s ease;
+  text-decoration: none;
+}
+
+body.dark .theme-swipe-switch {
+  background: #0f172a;
+  border-color: #3b82f6;
+}
+
+.theme-swipe-switch .swipe-icon {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  z-index: 1;
+}
+
+.theme-swipe-switch .swipe-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition:
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.25s ease;
+}
+
+body.dark .theme-swipe-switch .swipe-thumb {
+  transform: translateX(30px);
+  background: #3b82f6;
+}
+
+/* 2. Live Search Autocomplete Box (Peminjaman Buku & Siswa) */
+.search-Result-box {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1060;
+  max-height: 230px;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
+  margin-top: 4px;
+  display: none;
+}
+
+.search-result-item {
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.search-result-item:last-child {
+  border-bottom: none;
+}
+
+.search-result-item:hover {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+/* 3. Kartu Buku Modern OPAC (index.php) */
+.book-showcase-card {
+  border-radius: 14px;
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease;
+}
+
+.book-showcase-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.14) !important;
+}
+
+.book-cover-box {
+  width: 92px;
+  min-width: 92px;
+  height: 128px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  position: relative;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.15),
+    0 4px 10px rgba(0, 0, 0, 0.12);
+}
+
+/* 4. Perapihan Tombol Aksi Tabel */
+.action-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.action-btn-group .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 31px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+  border-radius: 7px;
 }
 
 @media (max-width: 991.98px) {

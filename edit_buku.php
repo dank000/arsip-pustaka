@@ -1,6 +1,6 @@
 <?php
-session_start();
-require_once 'includes/init.php'; // Menggunakan PDO dan db() dari struktur init.php Anda
+require_once __DIR__ . '/includes/init.php';
+require_login();
 
 // Pastikan ada parameter ID yang dikirim
 if (!isset($_GET['id']) || empty($_GET['id'])) {
@@ -25,16 +25,31 @@ if (!$buku) {
 // Proses Update Data
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_buku'])) {
     try {
-        $no_induk = trim($_POST['no_induk']);
-        $title = trim($_POST['judul']);
-        $author = trim($_POST['pengarang']);
-        $publisher = trim($_POST['penerbit']);
-        $publish_year = trim($_POST['tahun']);
+        $no_induk         = trim($_POST['no_induk']);
+        $title            = trim($_POST['judul']);
+        $author           = trim($_POST['pengarang']);
+        $publisher        = trim($_POST['penerbit']);
+        $publish_location = trim($_POST['publish_location'] ?? '');
+        $publish_year     = trim($_POST['tahun']);
+        $dewey_no         = trim($_POST['dewey_no'] ?? '');
+        $call_number      = trim($_POST['call_number'] ?? '');
+        $isbn             = trim($_POST['isbn'] ?? '');
+        $category         = trim($_POST['category'] ?? 'Koleksi Umum');
+        $total_count      = max(1, (int)($_POST['total_count'] ?? 1));
+        $available_stock  = max(0, min($total_count, (int)($_POST['available_stock'] ?? 1)));
+        $condition_status = $_POST['condition_status'] ?? 'Tersedia';
 
-        $updateStmt = db()->prepare("UPDATE archives SET no_induk = ?, title = ?, author = ?, publisher = ?, publish_year = ? WHERE id = ?");
-        $updateStmt->execute([$no_induk, $title, $author, $publisher, $publish_year, $id]);
+        $updateStmt = db()->prepare("
+            UPDATE archives 
+            SET no_induk = ?, title = ?, author = ?, publisher = ?, publish_location = ?, publish_year = ?,
+                dewey_no = ?, call_number = ?, isbn = ?, category = ?, total_count = ?, available_stock = ?, condition_status = ?
+            WHERE id = ?
+        ");
+        $updateStmt->execute([
+            $no_induk, $title, $author, $publisher, $publish_location, $publish_year,
+            $dewey_no, $call_number, $isbn, $category, $total_count, $available_stock, $condition_status, $id
+        ]);
 
-        // Redirect kembali ke katalog dengan pesan sukses
         header("Location: arsip_buku.php?msg=updated");
         exit;
     } catch (PDOException $e) {
@@ -85,14 +100,60 @@ require_once 'partials/sidebar.php';
                         <textarea name="judul" class="form-control" rows="2" required><?= htmlspecialchars($buku['title']); ?></textarea>
                     </div>
 
-                    <div class="row mb-4">
-                        <div class="col-md-6">
+                    <div class="row mb-3">
+                        <div class="col-md-4">
                             <label class="form-label fw-semibold">Pengarang</label>
                             <input type="text" name="pengarang" class="form-control" value="<?= htmlspecialchars($buku['author']); ?>">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-semibold">Penerbit</label>
                             <input type="text" name="penerbit" class="form-control" value="<?= htmlspecialchars($buku['publisher']); ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Kota Terbit</label>
+                            <input type="text" name="publish_location" class="form-control" value="<?= htmlspecialchars($buku['publish_location'] ?? ''); ?>">
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Klasifikasi DDC</label>
+                            <input type="text" name="dewey_no" class="form-control" placeholder="000 - 900" value="<?= htmlspecialchars($buku['dewey_no'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Nomor Panggil</label>
+                            <input type="text" name="call_number" class="form-control" placeholder="Misal: 510 BUD m" value="<?= htmlspecialchars($buku['call_number'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">ISBN</label>
+                            <input type="text" name="isbn" class="form-control" value="<?= htmlspecialchars($buku['isbn'] ?? ''); ?>">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Kategori</label>
+                            <select name="category" class="form-select">
+                                <?php foreach (['Koleksi Umum', 'Buku Paket', 'Referensi', 'Fiksi'] as $catOpt): ?>
+                                    <option value="<?= $catOpt; ?>" <?= ($buku['category'] ?? '') === $catOpt ? 'selected' : ''; ?>><?= $catOpt; ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Total Eksemplar</label>
+                            <input type="number" name="total_count" min="1" class="form-control" value="<?= (int)($buku['total_count'] ?? 1); ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Stok Tersedia di Rak</label>
+                            <input type="number" name="available_stock" min="0" class="form-control" value="<?= (int)($buku['available_stock'] ?? 1); ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Status Kondisi</label>
+                            <select name="condition_status" class="form-select">
+                                <?php foreach (['Tersedia', 'Rusak', 'Hilang', 'Tandon'] as $condOpt): ?>
+                                    <option value="<?= $condOpt; ?>" <?= ($buku['condition_status'] ?? 'Tersedia') === $condOpt ? 'selected' : ''; ?>><?= $condOpt; ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
                     </div>
 

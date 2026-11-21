@@ -37,3 +37,12 @@ function require_role(array $allowed_roles): void {
         die('Akses ditolak: Hak akses (' . esc($user['role']) . ') tidak diizinkan membuka modul ini.');
     }
 }
+
+// Handler Global Toggle Tema (Light / Dark Mode)
+if (isset($_GET['toggle_theme'])) {
+    $currentTheme = get_setting('theme', 'light');
+    set_setting('theme', $currentTheme === 'dark' ? 'light' : 'dark');
+    $backUrl = strtok($_SERVER['HTTP_REFERER'] ?? 'dashboard.php', '?');
+    header('Location: ' . $backUrl);
+    exit;
+}
