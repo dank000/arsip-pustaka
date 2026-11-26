@@ -1,0 +1,12 @@
+ErrorDocument 404 /404.php
+
+Options -Indexes
+
+<FilesMatch "\.(sql|json|lock|md|log|env|bak)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(config|includes|vendor)/ - [F,L]
+</IfModule>

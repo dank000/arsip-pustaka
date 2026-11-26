@@ -13,17 +13,21 @@
 
 <div class="modal fade" id="logoutModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h6 class="modal-title fw-bold">Konfirmasi Logout</h6>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body small">
-        Apakah Anda yakin ingin keluar dari sistem Arsip Pustaka?
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
-        <a href="logout.php" class="btn btn-danger btn-sm">Ya, Logout</a>
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <div class="modal-body text-center p-4">
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger mb-3" style="width: 60px; height: 60px;">
+          <i class="fa fa-right-from-bracket fa-2x"></i>
+        </div>
+        <h6 class="fw-bold mb-1">Keluar dari Sesi?</h6>
+        <p class="small text-muted mb-4">
+          Anda akan keluar dari sistem Arsip Pustaka dan perlu login kembali untuk mengakses dashboard.
+        </p>
+        <div class="d-flex justify-content-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+          <a href="logout.php" class="btn btn-danger btn-sm rounded-pill px-4 fw-semibold">
+            <i class="fa fa-sign-out-alt me-1"></i> Ya, Keluar
+          </a>
+        </div>
       </div>
     </div>
   </div>

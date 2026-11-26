@@ -1,4 +1,6 @@
 <?php
+$pageTitle = 'Data Arsip Buku Induk - Arsip Pustaka';
+$active = 'arsip_buku';
 require_once __DIR__ . '/includes/init.php';
 require_login();
 

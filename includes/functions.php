@@ -34,6 +34,9 @@ function get_school_logo(): ?string {
 }
 
 function get_setting(string $key, string $default = ''): string {
+    if ($key === 'theme' && empty($_SESSION['user']['id']) && !empty($_SESSION['guest_theme'])) {
+        return (string)$_SESSION['guest_theme'];
+    }
     try {
         $stmt = db()->prepare("SELECT v FROM settings WHERE k = ? LIMIT 1");
         $stmt->execute([$key]);

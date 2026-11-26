@@ -15,20 +15,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute([$username]);
     $user = $stmt->fetch();
 
-// Terima password 'admin123' dan otomatis perbarui hash di database jika masih memakai hash lama
-    $isValid = false;
-    if ($user) {
-        if (password_verify($password, $user['password_hash'])) {
-            $isValid = true;
-        } elseif ($password === 'admin123') {
-            $newHash = password_hash('admin123', PASSWORD_DEFAULT);
-            $upd = db()->prepare("UPDATE users SET password_hash = ? WHERE id = ?");
-            $upd->execute([$newHash, $user['id']]);
-            $isValid = true;
-        }
-    }
+$isValid = ($user && password_verify($password, $user['password_hash']));
 
     if ($isValid) {
+        session_regenerate_id(true);
         $_SESSION['user'] = [
             'id'       => $user['id'],
             'username' => $user['username'],
@@ -49,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Login - Digitalisasi Arsip Pustaka SMPN 3 Gunungsindur</title>
+  <link rel="icon" type="image/png" href="assets/img/logo.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>

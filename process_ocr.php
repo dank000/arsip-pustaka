@@ -7,7 +7,13 @@ require_role(['admin', 'petugas']);
 header('Content-Type: application/json');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    echo json_encode(['success' => false, 'message' => 'Invalid request method.']);
+    echo json_encode(['success' => false, 'message' => 'Metode permintaan tidak valid.']);
+    exit;
+}
+
+if (!verify_csrf()) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Sesi tidak valid. Muat ulang halaman lalu coba lagi.']);
     exit;
 }
 
@@ -17,20 +23,41 @@ if ($dbApiKey !== '') {
     $config['api_key'] = $dbApiKey;
     $config['api_url'] = 'https://vision.googleapis.com/v1/images:annotate?key=' . urlencode($dbApiKey);
 }
-$ocrMode = $_POST['ocr_mode'] ?? 'vision'; // 'vision' atau 'simulasi'
+$ocrMode = $_POST['ocr_mode'] ?? 'vision';
 
-$base64Image = '';
+$maxBytes = 5 * 1024 * 1024;
+$allowedMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+$rawImageBytes = '';
+
 if (isset($_FILES['image_file']) && $_FILES['image_file']['error'] === UPLOAD_ERR_OK) {
-    $base64Image = base64_encode(file_get_contents($_FILES['image_file']['tmp_name']));
+    if ($_FILES['image_file']['size'] > $maxBytes) {
+        echo json_encode(['success' => false, 'message' => 'Ukuran gambar maksimal 5 MB.']);
+        exit;
+    }
+    $rawImageBytes = file_get_contents($_FILES['image_file']['tmp_name']);
 } elseif (isset($_POST['image_base64'])) {
     $parts = explode(',', $_POST['image_base64']);
-    $base64Image = isset($parts[1]) ? $parts[1] : $parts[0];
+    $rawImageBytes = base64_decode(isset($parts[1]) ? $parts[1] : $parts[0], true) ?: '';
+    if (strlen($rawImageBytes) > $maxBytes) {
+        echo json_encode(['success' => false, 'message' => 'Ukuran gambar maksimal 5 MB.']);
+        exit;
+    }
 } else {
     echo json_encode(['success' => false, 'message' => 'Gambar tidak ditemukan.']);
     exit;
 }
 
+$imgInfo = @getimagesizefromstring($rawImageBytes);
+$mimeType = $imgInfo['mime'] ?? '';
+if ($imgInfo === false || !isset($allowedMimes[$mimeType])) {
+    echo json_encode(['success' => false, 'message' => 'Format file tidak didukung. Gunakan gambar JPG, PNG, atau WEBP.']);
+    exit;
+}
+$fileExt = $allowedMimes[$mimeType];
+$base64Image = base64_encode($rawImageBytes);
+
 $rawText = '';
+$visionData = null;
 
 if ($ocrMode === 'simulasi') {
     // Mode Simulasi Tulisan Tangan Buku Induk (mengandung typo khas OCR tulisan tangan untuk diuji oleh Levenshtein)
@@ -64,9 +91,9 @@ if ($ocrMode === 'simulasi') {
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-    // Penting untuk Laragon Windows agar tidak gagal SSL certificate
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    $isLocalEnv = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', '127.0.0.1', 'arsip-pustaka.test'], true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, !$isLocalEnv);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $isLocalEnv ? 0 : 2);
 
     $response = curl_exec($ch);
     $curlErr  = curl_error($ch);
@@ -94,14 +121,13 @@ $result = process_levenshtein_correction(db(), $rawText);
 $endTime = microtime(true);
 $processingTimeMs = round(($endTime - $startTime) * 1000);
 
-// Simpan gambar secara lokal sebagai jejak digitalisasi
 $uploadDir = __DIR__ . '/uploads/arsip_scan/';
 if (!is_dir($uploadDir)) {
-    mkdir($uploadDir, 0777, true);
+    mkdir($uploadDir, 0755, true);
 }
-$fileName = 'scan_' . time() . '.jpg';
+$fileName = 'scan_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $fileExt;
 $relImagePath = 'uploads/arsip_scan/' . $fileName;
-file_put_contents($uploadDir . $fileName, base64_decode($base64Image));
+file_put_contents($uploadDir . $fileName, $rawImageBytes);
 
 // Simpan otomatis ke tabel ocr_levenshtein_logs untuk Bab 4 & Dashboard
 $stmtLog = db()->prepare("
@@ -122,12 +148,66 @@ $stmtLog->execute([
     current_user()['id'] ?? null
 ]);
 
+// Ekstrak koordinat kata (boundingPoly) dari Cloud Vision untuk fitur blok teks di atas gambar
+$ocrBoxes = [];
+if (!empty($visionData['responses'][0]['textAnnotations'])) {
+    $page = $visionData['responses'][0]['fullTextAnnotation']['pages'][0] ?? null;
+    $imgW = (int)($page['width'] ?? 0);
+    $imgH = (int)($page['height'] ?? 0);
+    if ($imgW <= 0 || $imgH <= 0) {
+        $imgInfo = @getimagesizefromstring(base64_decode($base64Image));
+        $imgW = (int)($imgInfo[0] ?? 1000);
+        $imgH = (int)($imgInfo[1] ?? 1000);
+    }
+
+    // Peta koreksi Levenshtein agar teks yang diblok di atas gambar sudah terkoreksi
+    $corrMap = [];
+    foreach ($result['matrix_details'] as $md) {
+        $corrMap[strtolower($md['original'])] = $md['corrected'];
+    }
+
+    $annotations = $visionData['responses'][0]['textAnnotations'];
+    for ($i = 1; $i < count($annotations); $i++) {
+        $ann   = $annotations[$i];
+        $word  = trim($ann['description'] ?? '');
+        $verts = $ann['boundingPoly']['vertices'] ?? [];
+        if ($word === '' || count($verts) < 4) continue;
+
+        $xs = array_map(fn($v) => (int)($v['x'] ?? 0), $verts);
+        $ys = array_map(fn($v) => (int)($v['y'] ?? 0), $verts);
+        $minX = max(0, min($xs));
+        $maxX = min($imgW, max($xs));
+        $minY = max(0, min($ys));
+        $maxY = min($imgH, max($ys));
+
+        $cleanKey    = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $word));
+        $displayWord = $corrMap[strtolower($word)] ?? ($corrMap[$cleanKey] ?? $word);
+
+        $ocrBoxes[] = [
+            'text' => $displayWord,
+            'x'    => round(($minX / $imgW) * 100, 3),
+            'y'    => round(($minY / $imgH) * 100, 3),
+            'w'    => round((max(1, $maxX - $minX) / $imgW) * 100, 3),
+            'h'    => round((max(1, $maxY - $minY) / $imgH) * 100, 3),
+        ];
+    }
+}
+
+// Ambil hint penerbit & kota dari master_dictionary untuk Auto-Fill dinamis
+$dictPenerbit = db()->query("SELECT word FROM master_dictionary WHERE field_type = 'penerbit'")->fetchAll(PDO::FETCH_COLUMN);
+$dictKota     = db()->query("SELECT word FROM master_dictionary WHERE field_type = 'kota'")->fetchAll(PDO::FETCH_COLUMN);
+
 echo json_encode([
     'success' => true,
     'image_path' => $relImagePath,
     'data' => [
         'raw_text' => $result['raw_text'],
         'corrected_text' => $result['corrected_text'],
+        'ocr_boxes' => $ocrBoxes,
+        'dict_hints' => [
+            'penerbit' => $dictPenerbit,
+            'kota' => $dictKota
+        ],
         'metrics' => [
             'total_words' => $result['total_words'],
             'corrected_words_count' => $result['corrected_words_count'],

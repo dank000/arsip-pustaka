@@ -2,8 +2,11 @@
 require_once __DIR__ . '/includes/init.php';
 require_role(['admin', 'petugas']);
 
-// Proses CRUD menggunakan fungsi db() PDO
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    if (!verify_csrf()) {
+        header("Location: kamus_master.php?msg=csrf_error");
+        exit;
+    }
     try {
         if (isset($_POST['add_word'])) {
             $stmt = db()->prepare("INSERT INTO master_dictionary (word, field_type) VALUES (?, ?)");
@@ -22,22 +25,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             exit;
         }
     } catch (PDOException $e) {
-        // Tangkap error duplikat entri (SQLSTATE 23000)
         if ($e->getCode() == 23000) {
             header("Location: kamus_master.php?msg=duplicate");
             exit;
-        } else {
-            // Tangkap error lainnya
-            $errorDetail = urlencode($e->getMessage());
-            header("Location: kamus_master.php?msg=error&detail=" . $errorDetail);
-            exit;
         }
+        error_log('Error kamus_master: ' . $e->getMessage());
+        header("Location: kamus_master.php?msg=error");
+        exit;
     }
 }
 
 $stmt = db()->query("SELECT * FROM master_dictionary ORDER BY field_type, word ASC");
 $result = $stmt->fetchAll();
 
+$pageTitle = 'Manajemen Kamus Master - Arsip Pustaka';
+$active = 'kamus_master';
 require_once 'partials/header.php';
 require_once 'partials/sidebar.php';
 ?>
@@ -58,10 +60,16 @@ require_once 'partials/sidebar.php';
                     <strong>Gagal menyimpan!</strong> Kata dengan tipe kolom tersebut sudah terdaftar di dalam kamus. Silakan gunakan kata lain.
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
+            <?php elseif($_GET['msg'] == 'csrf_error'): ?>
+                <div class="alert alert-danger alert-dismissible fade show shadow-sm border-danger" role="alert">
+                    <i class="bi bi-shield-exclamation text-danger me-2"></i>
+                    <strong>Permintaan ditolak:</strong> Sesi formulir tidak valid. Silakan coba lagi.
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
             <?php elseif($_GET['msg'] == 'error'): ?>
                 <div class="alert alert-danger alert-dismissible fade show shadow-sm border-danger" role="alert">
                     <i class="bi bi-x-circle-fill text-danger me-2"></i>
-                    <strong>Terjadi kesalahan sistem:</strong> <?= htmlspecialchars($_GET['detail'] ?? 'Kesalahan tidak diketahui.'); ?>
+                    <strong>Terjadi kesalahan sistem:</strong> Data gagal diproses. Silakan coba kembali.
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
             <?php elseif($_GET['msg'] == 'deleted'): ?>
@@ -118,6 +126,7 @@ require_once 'partials/sidebar.php';
     <div class="modal fade" id="editModal<?= $row['id']; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <form method="POST" class="modal-content border-0 shadow">
+                <?= csrf_field(); ?>
                 <div class="modal-header bg-light">
                     <h5 class="modal-title text-maroon fw-bold"><i class="bi bi-pencil-square"></i> Edit Kata Kamus</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -152,6 +161,7 @@ require_once 'partials/sidebar.php';
     <div class="modal fade" id="deleteModal<?= $row['id']; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <form method="POST" class="modal-content border-0 shadow">
+                <?= csrf_field(); ?>
                 <div class="modal-body text-center p-4">
                     <input type="hidden" name="id" value="<?= $row['id']; ?>">
                     <i class="bi bi-exclamation-circle text-danger mb-3" style="font-size: 3.5rem;"></i>
@@ -171,6 +181,7 @@ require_once 'partials/sidebar.php';
 <div class="modal fade" id="addModal" tabindex="-1">
     <div class="modal-dialog">
         <form method="POST" class="modal-content">
+            <?= csrf_field(); ?>
             <div class="modal-header">
                 <h5 class="modal-title">Tambah Kamus Master</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

@@ -45,53 +45,61 @@ function process_levenshtein_correction(PDO $pdo, string $rawText): array {
     $wordsProcessed = 0;
     $correctedCount = 0;
 
+    $dictLookup = [];
+    $dictEntries = [];
+    foreach ($dictionary as $w) {
+        $lower = strtolower($w);
+        $dictLookup[$lower] = true;
+        $dictEntries[] = ['word' => $lower, 'len' => strlen($lower)];
+    }
+
     foreach ($tokens as $token) {
-        // Abaikan karakter spasi, enter, atau tanda baca dari proses Levenshtein
-        if (preg_match('/^\s+$/u', $token) || preg_match('/^[.,;!?:\n\r]+$/u', $token) || mb_strlen($token) <= 2) {
+        $tokenLen = strlen($token);
+        if (!preg_match('/^[a-zA-Z]+$/', $token) || $tokenLen < 4) {
             $correctedText .= $token;
             continue;
         }
 
+        $tokenLower = strtolower($token);
+        if (isset($dictLookup[$tokenLower])) {
+            $wordsProcessed++;
+            $totalSimilarity += 100;
+            $correctedText .= $token;
+            continue;
+        }
+
+        $effectiveThreshold = min($threshold, max(1, (int)floor(($tokenLen + 1) * 0.2)));
         $bestMatch = $token;
         $minDistance = -1;
 
-        foreach ($dictionary as $dictWord) {
-            // Pencocokan huruf kecil (Case-insensitive comparison)
-            $distance = levenshtein(strtolower($token), strtolower($dictWord));
-            
-            if ($distance <= $threshold) {
-                if ($minDistance === -1 || $distance < $minDistance) {
-                    $minDistance = $distance;
-                    // Pertahankan format huruf kapital di awal kata jika aslinya kapital
-                    $bestMatch = ctype_upper(substr($token, 0, 1)) ? ucfirst(strtolower($dictWord)) : strtolower($dictWord);
-                }
+        foreach ($dictEntries as $entry) {
+            if ($entry['len'] < 5 || abs($tokenLen - $entry['len']) > $effectiveThreshold) {
+                continue;
+            }
+
+            $distance = levenshtein($tokenLower, $entry['word']);
+            if ($distance <= $effectiveThreshold && ($minDistance === -1 || $distance < $minDistance)) {
+                $minDistance = $distance;
+                $bestMatch = ctype_upper(substr($token, 0, 1)) ? ucfirst($entry['word']) : $entry['word'];
             }
         }
 
-        // Hitung similarity dulu sebelum memutuskan koreksi
-$similarity = ($minDistance !== -1) ? get_similarity_percentage($token, $bestMatch, $minDistance) : 0;
+        $similarity = ($minDistance !== -1) ? get_similarity_percentage($token, $bestMatch, $minDistance) : 0;
+        $sameInitial = strtolower(substr($token, 0, 1)) === strtolower(substr($bestMatch, 0, 1));
 
-        // Hanya koreksi jika jarak > 0 DAN kemiripan minimal 70%
-        if ($minDistance !== -1 && $minDistance > 0 && $similarity >= 70.0) {
+        if ($minDistance > 0 && $similarity >= 80.0 && ($sameInitial || $similarity >= 88.0)) {
             $correctedCount++;
-            
             $matrixDetails[] = [
                 'original' => $token,
                 'corrected' => $bestMatch,
                 'distance' => $minDistance,
                 'similarity' => $similarity
             ];
-            
             $totalDistance += $minDistance;
             $totalSimilarity += $similarity;
             $wordsProcessed++;
             $correctedText .= $bestMatch;
         } else {
-            // Jarak 0 (Sama persis) atau tidak ada kecocokan di bawah threshold
-            if ($minDistance === 0) {
-                $wordsProcessed++;
-                $totalSimilarity += 100;
-            }
             $correctedText .= $token;
         }
     }
