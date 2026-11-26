@@ -1,7 +1,76 @@
 <?php
 // scan_ocr.php
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/ddc_data.php';
 require_role(['admin', 'petugas']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save_batch'])) {
+    header('Content-Type: application/json');
+    if (!verify_csrf()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Sesi tidak valid. Muat ulang halaman lalu coba lagi.']);
+        exit;
+    }
+    $rows = json_decode($_POST['rows_json'] ?? '[]', true);
+    if (!is_array($rows) || empty($rows)) {
+        echo json_encode(['success' => false, 'message' => 'Tidak ada baris data untuk disimpan.']);
+        exit;
+    }
+    try {
+        $pdo = db();
+        $pdo->beginTransaction();
+        $scanPath = trim($_POST['scan_image_path'] ?? '');
+        $rawTxt   = trim($_POST['ocr_raw_text'] ?? '');
+        $corrTxt  = trim($_POST['ocr_corrected_text'] ?? '');
+        $avgSim   = (float)($_POST['avg_similarity'] ?? 100);
+        $userId   = current_user()['id'] ?? null;
+
+        $stmtIns = $pdo->prepare("
+            INSERT INTO archives
+            (archive_code, no_induk, isbn, call_number, dewey_no, title, author, publisher, publish_location, publish_year, category, total_count, available_stock, scan_image_path, ocr_raw_text, ocr_corrected_text, avg_similarity, digitized_by, verified_by, verification_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')
+        ");
+
+        $saved = 0;
+        $firstId = 0;
+        foreach ($rows as $r) {
+            $title = trim((string)($r['judul'] ?? ''));
+            if ($title === '') continue;
+            $code = generate_archive_code($pdo) . '-' . str_pad((string)($saved + 1), 2, '0', STR_PAD_LEFT);
+            $noInduk = trim((string)($r['no_induk'] ?? '')) ?: ('IND-' . time() . '-' . ($saved + 1));
+            $isbn = trim((string)($r['isbn'] ?? '-')) ?: '-';
+            $author = trim((string)($r['pengarang'] ?? '-')) ?: '-';
+            $pub = trim((string)($r['penerbit'] ?? '-')) ?: '-';
+            $year = trim((string)($r['tahun'] ?? date('Y'))) ?: date('Y');
+            $ddc = trim((string)($r['dewey_no'] ?? '000')) ?: '000';
+            $cat = trim((string)($r['kategori'] ?? 'Buku Paket')) ?: 'Buku Paket';
+            $stok = max(1, (int)($r['stok'] ?? 1));
+            $aInit = strtoupper(substr(preg_replace('/[^a-zA-Z]/', '', $author) ?: 'PUS', 0, 3));
+            $tInit = strtolower(substr(preg_replace('/[^a-zA-Z]/', '', $title) ?: 'a', 0, 1));
+            $callNo = $ddc . ' ' . $aInit . ' ' . $tInit;
+
+            $stmtIns->execute([
+                $code, $noInduk, $isbn, $callNo, $ddc, $title, $author, $pub, $year,
+                $cat, $stok, $stok, $scanPath, $rawTxt, $corrTxt, $avgSim, $userId, $userId
+            ]);
+            if ($firstId === 0) $firstId = (int)$pdo->lastInsertId();
+            $saved++;
+        }
+
+        if ($scanPath !== '' && $firstId > 0) {
+            $pdo->prepare("UPDATE ocr_levenshtein_logs SET archive_id = ? WHERE image_path = ? AND archive_id IS NULL")
+                ->execute([$firstId, $scanPath]);
+        }
+        $pdo->commit();
+        echo json_encode(['success' => true, 'saved_count' => $saved]);
+        exit;
+    } catch (Exception $e) {
+        if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+        error_log('Batch OCR save error: ' . $e->getMessage());
+        echo json_encode(['success' => false, 'message' => 'Gagal menyimpan data batch ke database.']);
+        exit;
+    }
+}
 
 // Proses Simpan ke Katalog Arsip (Mendukung Simpan Biasa & Simpan Multi-Buku via AJAX)
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan_arsip'])) {
@@ -84,17 +153,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['simpan_arsip'])) {
         exit;
     } catch (PDOException $e) {
         error_log('Gagal simpan arsip OCR: ' . $e->getMessage());
+        $friendlyErr = 'Terjadi kesalahan saat menyimpan data ke katalog.';
+        if ($e->getCode() === '23000') {
+            $friendlyErr = 'Nomor Induk Buku sudah terdaftar di katalog. Silakan ganti Nomor Induk.';
+        } elseif ($e->getCode() === '22001') {
+            $friendlyErr = 'Isian terlalu panjang (periksa panjang ISBN, Nomor Induk, atau Kode DDC).';
+        }
         if ($isAjax) {
             header('Content-Type: application/json');
-            echo json_encode(['success' => false, 'message' => 'Terjadi kesalahan saat menyimpan data ke katalog.']);
+            echo json_encode(['success' => false, 'message' => $friendlyErr]);
             exit;
         }
-        $error_simpan = "Terjadi kesalahan saat menyimpan data ke katalog. Pastikan Nomor Induk belum duplikat.";
+        $error_simpan = $friendlyErr;
     }
     }
 }
 
-$pageTitle = 'Scan OCR & Levenshtein - Arsip Pustaka';
+$pageTitle = 'Scan OCR & Levenshtein - Perpustakaan Aksara';
 $active = 'scan_ocr';
 include __DIR__ . '/partials/header.php';
 include __DIR__ . '/partials/sidebar.php';
@@ -122,9 +197,9 @@ include __DIR__ . '/partials/sidebar.php';
 
     <div class="row g-4">
       
-      <!-- Sisi Kiri: Upload & Preview Gambar (Sticky agar selalu bersebelahan dengan Form) -->
+      <!-- Sisi Kiri: Upload & Preview Gambar (Sticky + Scrollbar Mandiri agar selalu sejajar dengan Bagian 3 & 4) -->
       <div class="col-xl-5 col-lg-5 col-12">
-        <div class="card shadow-sm mb-4 sticky-lg-top" style="top: 1rem; z-index: 10;">
+        <div class="card shadow-sm ocr-split-card">
           <div class="card-header bg-white py-3">
             <h6 class="mb-0 fw-bold">1. Input Citra Arsip Fisik</h6>
           </div>
@@ -158,7 +233,10 @@ include __DIR__ . '/partials/sidebar.php';
             </form>
 
             <style>
-              .ocr-lens-viewport { position: relative; min-height: 220px; max-height: 480px; overflow: auto; border-radius: 8px; }
+              @media (min-width: 992px) {
+                .ocr-split-card { height: calc(100vh - 115px); overflow-y: auto; scrollbar-width: thin; }
+              }
+              .ocr-lens-viewport { position: relative; min-height: 220px; max-height: 460px; overflow: auto; border-radius: 8px; }
               .ocr-lens-viewport.has-image { min-height: auto; }
               .ocr-lens-placeholder { min-height: 200px; }
               .ocr-lens-wrapper { position: relative; display: inline-block; width: 100%; line-height: 0; vertical-align: middle; }
@@ -182,6 +260,8 @@ include __DIR__ . '/partials/sidebar.php';
             <div class="mt-3 d-flex justify-content-between align-items-center mb-2">
               <span class="small fw-semibold text-muted"><i class="fa fa-highlighter me-1"></i> Pratinjau & Blok Teks</span>
               <div class="btn-group btn-group-sm" id="lensControls" style="display:none;">
+                <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btnRotateLeft" title="Putar Kiri 90°"><i class="fa fa-rotate-left"></i></button>
+                <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btnRotateRight" title="Putar Kanan 90°"><i class="fa fa-rotate-right"></i></button>
                 <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btnZoomOut" title="Perkecil"><i class="fa fa-magnifying-glass-minus"></i></button>
                 <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btnZoomReset" title="Reset Zoom">100%</button>
                 <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btnZoomIn" title="Perbesar"><i class="fa fa-magnifying-glass-plus"></i></button>
@@ -212,6 +292,7 @@ include __DIR__ . '/partials/sidebar.php';
                 <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 btn-assign-sel" data-target="tahun" onmousedown="event.preventDefault()">Tahun</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-assign-sel" data-target="isbn" onmousedown="event.preventDefault()">ISBN</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-assign-sel" data-target="stok" onmousedown="event.preventDefault()">Stok</button>
+                <button type="button" class="btn btn-primary btn-sm py-0 px-2" id="btnPasteActiveCell" onmousedown="event.preventDefault()" title="Tempel teks terpilih ke sel tabel Bagian 4 yang sedang diklik"><i class="fa fa-paste me-1"></i>Ke Sel Tabel</button>
                 <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 ms-auto" id="btnResetFormBuku" title="Kosongkan Judul/Pengarang/ISBN"><i class="fa fa-rotate-left"></i></button>
               </div>
             </div>
@@ -219,9 +300,8 @@ include __DIR__ . '/partials/sidebar.php';
         </div>
       </div>
 
-     <!-- Sisi Kanan: Hasil OCR & Matriks -->
-      <div class="col-xl-7 col-lg-7 col-12">
-        <div class="card shadow-sm h-100">
+     <div class="col-xl-7 col-lg-7 col-12">
+        <div class="card shadow-sm ocr-split-card">
           <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
             <h6 class="mb-0 fw-bold">2. Output Ekstraksi & Matriks Koreksi</h6>
             <span class="badge bg-success" id="statusBadge" style="display:none;"><i class="fa fa-check-circle me-1"></i>Selesai</span>
@@ -327,8 +407,8 @@ include __DIR__ . '/partials/sidebar.php';
                       <input type="text" name="judul" id="input_judul" class="form-control form-control-sm fw-semibold" required>
                     </div>
                     <div class="col-md-3">
-                      <label class="form-label small fw-semibold mb-1">ISBN (Opsional)</label>
-                      <input type="text" name="isbn" id="input_isbn" class="form-control form-control-sm" placeholder="978-...">
+                      <label class="form-label small fw-semibold mb-1">ISBN <span class="text-danger">*</span></label>
+                      <input type="text" name="isbn" id="input_isbn" maxlength="30" class="form-control form-control-sm" placeholder="978-..." required>
                     </div>
                     <div class="col-md-4">
                       <label class="form-label small fw-semibold mb-1">Pengarang</label>
@@ -347,19 +427,9 @@ include __DIR__ . '/partials/sidebar.php';
                       <input type="text" name="tahun" id="input_tahun" class="form-control form-control-sm">
                     </div>
                     <div class="col-md-3">
-                      <label class="form-label small fw-semibold mb-1">Klasifikasi DDC</label>
-                      <select name="dewey_no" id="input_dewey_no" class="form-select form-select-sm">
-                        <option value="000">000 - Umum & Komputer</option>
-                        <option value="100">100 - Filsafat & Psikologi</option>
-                        <option value="200">200 - Agama</option>
-                        <option value="300">300 - Ilmu Sosial & PPKn</option>
-                        <option value="400">400 - Bahasa</option>
-                        <option value="500" selected>500 - Sains & Matematika</option>
-                        <option value="600">600 - Teknologi & Terapan</option>
-                        <option value="700">700 - Seni & Olahraga</option>
-                        <option value="800">800 - Sastra</option>
-                        <option value="900">900 - Sejarah & Geografi</option>
-                      </select>
+                      <label class="form-label small fw-semibold mb-1">Klasifikasi DDC (e-DDC)</label>
+                      <input type="text" name="dewey_no" id="input_dewey_no" list="ddcList" class="form-control form-control-sm" value="500" placeholder="Ketik kode/subjek">
+                      <?php render_ddc_datalist(); ?>
                     </div>
                     <div class="col-md-3">
                       <label class="form-label small fw-semibold mb-1">Nomor Panggil</label>
@@ -368,11 +438,9 @@ include __DIR__ . '/partials/sidebar.php';
                     <div class="col-md-3">
                       <label class="form-label small fw-semibold mb-1">Kategori Koleksi</label>
                       <select name="kategori" id="input_kategori" class="form-select form-select-sm">
-                        <option value="Buku Paket">Buku Paket</option>
-                        <option value="Buku Guru">Buku Guru</option>
-                        <option value="Koleksi Umum">Koleksi Umum</option>
-                        <option value="Referensi">Referensi</option>
-                        <option value="Fiksi">Fiksi</option>
+                        <?php foreach (get_book_categories() as $catOpt): ?>
+                          <option value="<?= esc($catOpt); ?>"><?= esc($catOpt); ?></option>
+                        <?php endforeach; ?>
                       </select>
                     </div>
                     <div class="col-md-3">
@@ -403,6 +471,63 @@ include __DIR__ . '/partials/sidebar.php';
                 </form>
               </div>
 
+              <div class="mt-4 pt-3 border-top">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <h6 class="fw-bold mb-0 text-success">
+                    <i class="fa fa-table-list me-1"></i> 4. Ekstrak Otomatis 1 Halaman Tabel (Batch + Ditto <code>---II---</code>)
+                  </h6>
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <select id="batchPreset" class="form-select form-select-sm" style="width: auto;">
+                      <option value="induk">Format: Buku Daftar Induk</option>
+                      <option value="inventaris">Format: Inventarisasi Buku Guru/Siswa</option>
+                    </select>
+                    <button type="button" id="btnAutoParseTable" class="btn btn-outline-success btn-sm fw-semibold">
+                      <i class="fa fa-wand-magic-sparkles me-1"></i> Auto-Parse Tabel
+                    </button>
+                  </div>
+                </div>
+                <div id="batchAlert" class="alert py-2 small d-none mb-2"></div>
+                <div id="batchTableWrap" class="d-none">
+                  <div class="input-group input-group-sm mb-2">
+                    <span class="input-group-text fw-semibold text-primary" id="batchFormulaLabel" style="min-width: 95px;">Sel Aktif</span>
+                    <input type="text" id="batchFormulaInput" class="form-control" placeholder="Klik salah satu kotak di tabel bawah untuk melihat atau mengedit isi lengkapnya di sini..." disabled>
+                    <button type="button" class="btn btn-outline-secondary btn-batch-case" data-case="upper" onmousedown="event.preventDefault()" title="HURUF BESAR (Sel aktif jika kursor di kotak, atau seluruh tabel jika di luar kotak)">AA</button>
+                    <button type="button" class="btn btn-outline-secondary btn-batch-case" data-case="lower" onmousedown="event.preventDefault()" title="huruf kecil (Sel aktif jika kursor di kotak, atau seluruh tabel jika di luar kotak)">aa</button>
+                    <button type="button" class="btn btn-outline-secondary btn-batch-case" data-case="title" onmousedown="event.preventDefault()" title="Huruf Besar Awal Kata (Sel aktif jika kursor di kotak, atau seluruh tabel jika di luar kotak)">Aa</button>
+                  </div>
+                  <div class="table-responsive border rounded mb-2" style="max-height: 300px; overflow: auto;">
+                    <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.8rem; min-width: 1000px;">
+                      <thead class="table-light sticky-top">
+                        <tr>
+                          <th style="min-width: 135px;">No. Induk</th>
+                          <th style="min-width: 250px;">Judul Buku</th>
+                          <th style="min-width: 165px;">Pengarang</th>
+                          <th style="min-width: 155px;">Penerbit</th>
+                          <th style="min-width: 80px;">Tahun</th>
+                          <th style="min-width: 155px;">ISBN</th>
+                          <th style="min-width: 75px;">Stok</th>
+                          <th style="width: 40px;"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="batchTableBody"></tbody>
+                    </table>
+                  </div>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap gap-2">
+                      <button type="button" id="btnAddBatchRow" class="btn btn-outline-primary btn-sm">
+                        <i class="fa fa-plus me-1"></i> Tambah Baris
+                      </button>
+                      <button type="button" id="btnAutoNumberBatch" class="btn btn-outline-secondary btn-sm" title="Isi otomatis Nomor Induk berurutan untuk semua baris di tabel">
+                        <i class="fa fa-list-ol me-1"></i> Auto No. Induk Urut
+                      </button>
+                    </div>
+                    <button type="button" id="btnSaveBatchAll" class="btn btn-success btn-sm px-3 fw-semibold">
+                      <i class="fa fa-database me-1"></i> Simpan Semua Baris
+                    </button>
+                  </div>
+                  <small class="text-muted d-block mt-1">Tanda <code>---II---</code> / <code>-,,-</code> otomatis menyalin nilai dari baris di atasnya. Klik sel mana saja lalu pakai tombol <strong>Ke Sel Tabel</strong> di kiri untuk menempel teks yang diblok.</small>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -469,11 +594,53 @@ document.getElementById('btnToggleBoxes').addEventListener('click', function() {
     this.classList.toggle('active');
 });
 
+let originalImageObj = null;
+let currentRotation = 0;
+let rotatedImageBlob = null;
+
+function rotatePreviewImage(deltaDeg) {
+    if (!originalImageObj) return;
+    currentRotation = (currentRotation + deltaDeg + 360) % 360;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const isSideways = (currentRotation === 90 || currentRotation === 270);
+
+    canvas.width = isSideways ? originalImageObj.naturalHeight : originalImageObj.naturalWidth;
+    canvas.height = isSideways ? originalImageObj.naturalWidth : originalImageObj.naturalHeight;
+
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((currentRotation * Math.PI) / 180);
+    ctx.drawImage(originalImageObj, -originalImageObj.naturalWidth / 2, -originalImageObj.naturalHeight / 2);
+
+    document.getElementById('imagePreview').src = canvas.toDataURL('image/jpeg', 0.92);
+    overlayLayer.innerHTML = '';
+    window.lastOcrBoxes = [];
+    applyZoom(100);
+
+    const btnProcess = document.getElementById('btnProcess');
+    btnProcess.disabled = true;
+    canvas.toBlob(function(blob) {
+        rotatedImageBlob = (currentRotation === 0) ? null : blob;
+        btnProcess.disabled = false;
+    }, 'image/jpeg', 0.92);
+}
+
+document.getElementById('btnRotateLeft').addEventListener('click', () => rotatePreviewImage(-90));
+document.getElementById('btnRotateRight').addEventListener('click', () => rotatePreviewImage(90));
+
 document.getElementById('imageInput').addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (file) {
         const reader = new FileReader();
         reader.onload = function(ev) {
+            currentRotation = 0;
+            rotatedImageBlob = null;
+            const img = new Image();
+            img.onload = function() {
+                originalImageObj = img;
+            };
+            img.src = ev.target.result;
+
             document.getElementById('imagePreview').src = ev.target.result;
             imgWrapper.style.display = 'inline-block';
             overlayLayer.innerHTML = '';
@@ -696,7 +863,8 @@ document.querySelectorAll('.btn-assign-sel').forEach(btn => {
             const m2 = txt.match(/'(\d{2})\b/);
             document.getElementById('input_tahun').value = m4 ? m4[1] : (m2 ? '20' + m2[1] : txt);
         } else if (target === 'isbn') {
-            document.getElementById('input_isbn').value = txt;
+            const isbnMatch = txt.match(/\b(97[89][-\s]?\d{1,5}[-\s]?\d{1,7}[-\s]?\d{1,7}[-\s]?\d|\d{9}[\dXx])\b/);
+            document.getElementById('input_isbn').value = (isbnMatch ? isbnMatch[1] : txt).substring(0, 30);
         } else if (target === 'stok') {
             const num = txt.match(/\d+/);
             if (num) document.getElementById('input_total_count').value = Math.max(1, parseInt(num[0], 10));
@@ -726,7 +894,11 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
 
     const formData = new FormData();
     formData.append('csrf_token', document.querySelector('#ocrForm input[name="csrf_token"]').value);
-    formData.append('image_file', fileInput.files[0]);
+    if (rotatedImageBlob && currentRotation !== 0) {
+        formData.append('image_file', rotatedImageBlob, 'scan_rotated.jpg');
+    } else {
+        formData.append('image_file', fileInput.files[0]);
+    }
     formData.append('ocr_mode', ocrModeEl.value);
     const customRaw = document.getElementById('customRawText');
     if (ocrModeEl.value === 'simulasi' && customRaw && customRaw.value.trim() !== '') {
@@ -758,6 +930,7 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
         document.getElementById('selectionToolbar').style.display = 'block';
 
         // 1. Render Overlay Google Lens di atas foto
+        window.lastOcrBoxes = res.data.ocr_boxes || [];
         renderOcrOverlay(res.data.ocr_boxes || []);
 
         // 2. Set Teks & Metrics
@@ -914,6 +1087,302 @@ document.getElementById('btnSaveNext').addEventListener('click', function() {
         alertEl.textContent = 'Gagal menghubungi server saat menyimpan.';
     });
 });
+window.lastOcrBoxes = [];
+
+function isDittoMark(txt) {
+    const t = String(txt || '').trim();
+    if (!t) return false;
+    return /^[\-\s_"'`,.:;|\/\\=]+[I1l|\/",]{1,3}[\-\s_"'`,.:;|\/\\=]*$/.test(t)
+        || /^[\-\s]*([I1l|]{2}|["',]{2}|\/\/)[\-\s]*$/.test(t);
+}
+
+function parseBoxesToTableRows(boxes, preset) {
+    if (!boxes || !boxes.length) return [];
+    const sorted = [...boxes].sort((a, b) => a.y - b.y);
+    const lines = [];
+    sorted.forEach(b => {
+        const cy = b.y + b.h / 2;
+        const row = lines.find(r => Math.abs(cy - r.cy) <= Math.max(b.h, r.h) * 0.75);
+        if (row) {
+            row.items.push(b);
+        } else {
+            lines.push({ cy, h: b.h, items: [b] });
+        }
+    });
+
+    const cols = preset === 'inventaris'
+        ? { no_induk: [10, 16], judul: [16, 33], pengarang: [33, 47], penerbit: [47, 58], tahun: [58, 65], isbn: [65, 79], stok: [92, 100] }
+        : { no_induk: [6, 14], pengarang: [14, 24], judul: [24, 53], penerbit: [53, 66], tahun: [66, 73], stok: [86, 94] };
+
+    const result = [];
+    let prev = { pengarang: '-', penerbit: '-', tahun: String(new Date().getFullYear()), stok: '1' };
+
+    lines.forEach(line => {
+        const buckets = { no_induk: [], judul: [], pengarang: [], penerbit: [], tahun: [], isbn: [], stok: [] };
+        line.items.sort((a, b) => a.x - b.x).forEach(w => {
+            const cx = w.x + w.w / 2;
+            for (const [key, [minX, maxX]] of Object.entries(cols)) {
+                if (cx >= minX && cx < maxX) {
+                    buckets[key].push(w.text);
+                    break;
+                }
+            }
+        });
+
+        const joined = {};
+        Object.keys(buckets).forEach(k => joined[k] = buckets[k].join(' ').trim());
+        const upperAll = (joined.judul + ' ' + joined.penerbit).toUpperCase();
+        if (!joined.judul || upperAll.includes('JUDUL BUKU') || upperAll.includes('DAFTAR INDUK') || upperAll.includes('INVENTARISASI')) {
+            return;
+        }
+
+        ['pengarang', 'penerbit', 'tahun', 'stok'].forEach(k => {
+            if (isDittoMark(joined[k])) {
+                joined[k] = prev[k];
+            } else if (joined[k]) {
+                prev[k] = joined[k];
+            }
+        });
+
+        const yearMatch = (joined.tahun || '').match(/\b(19\d{2}|20\d{2})\b/);
+        const stokMatch = (joined.stok || '').match(/\d+/);
+        result.push({
+            no_induk: joined.no_induk || generateAutoNoInduk(),
+            judul: joined.judul,
+            pengarang: joined.pengarang || '-',
+            penerbit: joined.penerbit || '-',
+            tahun: yearMatch ? yearMatch[1] : String(new Date().getFullYear()),
+            isbn: joined.isbn || '-',
+            stok: stokMatch ? Math.max(1, parseInt(stokMatch[0], 10)) : 1
+        });
+    });
+    return result;
+}
+
+let activeBatchInput = null;
+const batchTbody = document.getElementById('batchTableBody');
+const batchFormulaLabel = document.getElementById('batchFormulaLabel');
+const batchFormulaInput = document.getElementById('batchFormulaInput');
+const batchColNames = ['No. Induk', 'Judul Buku', 'Pengarang', 'Penerbit', 'Tahun', 'ISBN', 'Stok'];
+
+function syncFormulaBar(el) {
+    if (!batchFormulaInput || !batchFormulaLabel) return;
+    const td = el ? el.closest('td') : null;
+    const colIdx = td ? td.cellIndex : -1;
+    batchFormulaLabel.textContent = batchColNames[colIdx] || 'Sel Aktif';
+    batchFormulaInput.disabled = !el;
+    batchFormulaInput.value = el ? el.value : '';
+}
+
+if (batchTbody) {
+    batchTbody.addEventListener('focusin', function(e) {
+        if (e.target.tagName === 'INPUT') {
+            if (activeBatchInput) activeBatchInput.classList.remove('border-primary', 'bg-primary', 'bg-opacity-10');
+            activeBatchInput = e.target;
+            activeBatchInput.classList.add('border-primary', 'bg-primary', 'bg-opacity-10');
+            syncFormulaBar(activeBatchInput);
+        }
+    });
+    batchTbody.addEventListener('input', function(e) {
+        if (e.target === activeBatchInput && batchFormulaInput) {
+            batchFormulaInput.value = e.target.value;
+        }
+    });
+}
+
+if (batchFormulaInput) {
+    batchFormulaInput.addEventListener('input', function() {
+        if (activeBatchInput && document.body.contains(activeBatchInput)) {
+            activeBatchInput.value = this.value;
+        }
+    });
+}
+
+document.querySelectorAll('.btn-batch-case').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const mode = this.dataset.case;
+        const focused = document.activeElement;
+        const isEditingCell = activeBatchInput && document.body.contains(activeBatchInput)
+            && (focused === activeBatchInput || focused === batchFormulaInput);
+
+        if (isEditingCell) {
+            if (activeBatchInput.value && activeBatchInput.value !== '-') {
+                activeBatchInput.value = convertTextCase(activeBatchInput.value, mode);
+                syncFormulaBar(activeBatchInput);
+            }
+            return;
+        }
+
+        document.querySelectorAll('#batchTableBody .b-judul, #batchTableBody .b-pengarang, #batchTableBody .b-penerbit').forEach(el => {
+            if (el.value && el.value !== '-') {
+                el.value = convertTextCase(el.value, mode);
+            }
+        });
+        if (activeBatchInput && document.body.contains(activeBatchInput)) {
+            syncFormulaBar(activeBatchInput);
+        }
+    });
+});
+
+function createBatchRowElement(r) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input type="text" class="form-control form-control-sm b-no" value="${escHtml(r.no_induk)}"></td>
+        <td><input type="text" class="form-control form-control-sm b-judul" value="${escHtml(r.judul)}"></td>
+        <td><input type="text" class="form-control form-control-sm b-pengarang" value="${escHtml(r.pengarang)}"></td>
+        <td><input type="text" class="form-control form-control-sm b-penerbit" value="${escHtml(r.penerbit)}"></td>
+        <td><input type="text" class="form-control form-control-sm b-tahun" value="${escHtml(r.tahun)}"></td>
+        <td><input type="text" class="form-control form-control-sm b-isbn" maxlength="30" value="${escHtml(r.isbn)}"></td>
+        <td><input type="number" min="1" class="form-control form-control-sm b-stok" value="${escHtml(r.stok)}"></td>
+        <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-del-batch-row" title="Hapus Baris"><i class="fa fa-times"></i></button></td>
+    `;
+    tr.querySelector('.btn-del-batch-row').addEventListener('click', () => tr.remove());
+    return tr;
+}
+
+const btnPasteActiveCell = document.getElementById('btnPasteActiveCell');
+if (btnPasteActiveCell) {
+    btnPasteActiveCell.addEventListener('click', function() {
+        const txt = getActiveSelectionText() || lastSelectedText;
+        if (!txt) {
+            document.getElementById('selectedTextPreview').innerHTML =
+                '<span class="text-warning">Blok dulu teks di atas gambar sebelum menempel ke sel tabel.</span>';
+            return;
+        }
+        if (!activeBatchInput || !document.body.contains(activeBatchInput)) {
+            document.getElementById('selectedTextPreview').innerHTML =
+                '<span class="text-warning">Klik dulu salah satu kotak input di tabel Bagian 4.</span>';
+            return;
+        }
+        if (activeBatchInput.classList.contains('b-isbn')) {
+            const m = txt.match(/\b(97[89][-\s]?\d{1,5}[-\s]?\d{1,7}[-\s]?\d{1,7}[-\s]?\d|\d{9}[\dXx])\b/);
+            activeBatchInput.value = (m ? m[1] : txt).substring(0, 30);
+        } else if (activeBatchInput.classList.contains('b-stok')) {
+            const num = txt.match(/\d+/);
+            if (num) activeBatchInput.value = Math.max(1, parseInt(num[0], 10));
+        } else if (activeBatchInput.classList.contains('b-tahun')) {
+            const yr = txt.match(/\b(19\d{2}|20\d{2})\b/);
+            activeBatchInput.value = yr ? yr[1] : txt;
+        } else {
+            activeBatchInput.value = txt;
+        }
+        syncFormulaBar(activeBatchInput);
+        activeBatchInput.focus();
+    });
+}
+
+const btnAddBatchRow = document.getElementById('btnAddBatchRow');
+if (btnAddBatchRow) {
+    btnAddBatchRow.addEventListener('click', function() {
+        const tr = createBatchRowElement({
+            no_induk: generateAutoNoInduk(),
+            judul: '',
+            pengarang: '-',
+            penerbit: '-',
+            tahun: String(new Date().getFullYear()),
+            isbn: '-',
+            stok: 1
+        });
+        batchTbody.appendChild(tr);
+        document.getElementById('batchTableWrap').classList.remove('d-none');
+        tr.querySelector('.b-judul').focus();
+    });
+}
+
+const btnAutoNumberBatch = document.getElementById('btnAutoNumberBatch');
+if (btnAutoNumberBatch) {
+    btnAutoNumberBatch.addEventListener('click', function() {
+        const yearNow = new Date().getFullYear();
+        let seq = <?= (int)db()->query("SELECT COUNT(*) FROM archives")->fetchColumn(); ?> + 1;
+        document.querySelectorAll('#batchTableBody .b-no').forEach(inp => {
+            inp.value = String(seq).padStart(4, '0') + '/PUST/' + yearNow;
+            seq++;
+        });
+    });
+}
+
+const btnAutoParse = document.getElementById('btnAutoParseTable');
+if (btnAutoParse) {
+    btnAutoParse.addEventListener('click', function() {
+        const preset = document.getElementById('batchPreset').value;
+        const rows = parseBoxesToTableRows(window.lastOcrBoxes, preset);
+        const alertEl = document.getElementById('batchAlert');
+        const wrap = document.getElementById('batchTableWrap');
+
+        if (!rows.length) {
+            alertEl.className = 'alert alert-warning py-2 small mb-2';
+            alertEl.textContent = 'Koordinat tabel tidak terdeteksi (pastikan menggunakan Mode Google Cloud Vision API dengan foto tegak lurus).';
+            wrap.classList.add('d-none');
+            return;
+        }
+
+        alertEl.className = 'alert alert-info py-2 small mb-2';
+        alertEl.textContent = `Berhasil memetakan ${rows.length} baris dari tabel halaman ini. Silakan periksa atau edit sebelum menyimpan.`;
+        batchTbody.innerHTML = '';
+        rows.forEach(r => batchTbody.appendChild(createBatchRowElement(r)));
+        wrap.classList.remove('d-none');
+    });
+}
+
+const btnSaveBatchAll = document.getElementById('btnSaveBatchAll');
+if (btnSaveBatchAll) {
+    btnSaveBatchAll.addEventListener('click', function() {
+        const rows = [];
+        document.querySelectorAll('#batchTableBody tr').forEach(tr => {
+            const judul = tr.querySelector('.b-judul').value.trim();
+            if (!judul) return;
+            rows.push({
+                no_induk: tr.querySelector('.b-no').value.trim(),
+                judul: judul,
+                pengarang: tr.querySelector('.b-pengarang').value.trim(),
+                penerbit: tr.querySelector('.b-penerbit').value.trim(),
+                tahun: tr.querySelector('.b-tahun').value.trim(),
+                isbn: tr.querySelector('.b-isbn').value.trim(),
+                stok: parseInt(tr.querySelector('.b-stok').value, 10) || 1,
+                dewey_no: document.getElementById('input_dewey_no').value || '000',
+                kategori: document.getElementById('input_kategori').value || 'Buku Paket'
+            });
+        });
+        const alertEl = document.getElementById('batchAlert');
+        if (!rows.length) return;
+
+        const btn = this;
+        const oldHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin me-1"></i> Menyimpan...';
+
+        const fd = new FormData();
+        fd.append('ajax_save_batch', '1');
+        fd.append('csrf_token', document.querySelector('#formSimpanArsip input[name="csrf_token"]').value);
+        fd.append('rows_json', JSON.stringify(rows));
+        fd.append('scan_image_path', document.getElementById('input_scan_image_path').value);
+        fd.append('ocr_raw_text', document.getElementById('input_ocr_raw_text').value);
+        fd.append('ocr_corrected_text', document.getElementById('input_ocr_corrected_text').value);
+        fd.append('avg_similarity', document.getElementById('input_avg_similarity').value);
+
+        fetch('scan_ocr.php', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(res => {
+                btn.disabled = false;
+                btn.innerHTML = oldHtml;
+                if (res.success) {
+                    alertEl.className = 'alert alert-success py-2 small mb-2';
+                    alertEl.innerHTML = `<i class="fa fa-check-circle me-1"></i> Berhasil menyimpan <strong>${res.saved_count} buku</strong> sekaligus ke Katalog Arsip!`;
+                    document.getElementById('batchTableBody').innerHTML = '';
+                    document.getElementById('batchTableWrap').classList.add('d-none');
+                } else {
+                    alertEl.className = 'alert alert-danger py-2 small mb-2';
+                    alertEl.textContent = res.message || 'Gagal menyimpan data batch.';
+                }
+            })
+            .catch(() => {
+                btn.disabled = false;
+                btn.innerHTML = oldHtml;
+                alertEl.className = 'alert alert-danger py-2 small mb-2';
+                alertEl.textContent = 'Gagal menghubungi server.';
+            });
+    });
+}
 </script>
 
 <?php include __DIR__ . '/partials/footer.php'; ?>

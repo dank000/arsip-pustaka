@@ -1,5 +1,7 @@
 <?php
+$pageTitle = 'Edit Arsip Buku - Perpustakaan Aksara';
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/ddc_data.php';
 require_login();
 
 // Pastikan ada parameter ID yang dikirim
@@ -22,7 +24,6 @@ if (!$buku) {
     exit;
 }
 
-// Proses Update Data
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_buku'])) {
     try {
         $no_induk         = trim($_POST['no_induk']);
@@ -33,27 +34,51 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_buku'])) {
         $publish_year     = trim($_POST['tahun']);
         $dewey_no         = trim($_POST['dewey_no'] ?? '');
         $call_number      = trim($_POST['call_number'] ?? '');
-        $isbn             = trim($_POST['isbn'] ?? '');
-        $category         = trim($_POST['category'] ?? 'Koleksi Umum');
+        $isbn             = substr(trim($_POST['isbn'] ?? ''), 0, 30);
+        $category         = trim($_POST['category'] ?? 'Buku Paket');
         $total_count      = max(1, (int)($_POST['total_count'] ?? 1));
         $available_stock  = max(0, min($total_count, (int)($_POST['available_stock'] ?? 1)));
         $condition_status = $_POST['condition_status'] ?? 'Tersedia';
+        $scan_image_path  = $buku['scan_image_path'] ?? '';
+
+        if (isset($_FILES['cover_image']) && $_FILES['cover_image']['error'] === UPLOAD_ERR_OK) {
+            if ($_FILES['cover_image']['size'] > 5 * 1024 * 1024) {
+                throw new Exception('Ukuran gambar sampul maksimal 5 MB.');
+            }
+            $rawBytes = file_get_contents($_FILES['cover_image']['tmp_name']);
+            $imgInfo  = @getimagesizefromstring($rawBytes);
+            $allowed  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            $mime     = $imgInfo['mime'] ?? '';
+            if ($imgInfo === false || !isset($allowed[$mime])) {
+                throw new Exception('Format sampul harus berupa gambar JPG, PNG, atau WEBP.');
+            }
+            $uploadDir = __DIR__ . '/uploads/arsip_scan/';
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+            $newFile = 'cover_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $allowed[$mime];
+            file_put_contents($uploadDir . $newFile, $rawBytes);
+            $scan_image_path = 'uploads/arsip_scan/' . $newFile;
+        }
 
         $updateStmt = db()->prepare("
             UPDATE archives 
             SET no_induk = ?, title = ?, author = ?, publisher = ?, publish_location = ?, publish_year = ?,
-                dewey_no = ?, call_number = ?, isbn = ?, category = ?, total_count = ?, available_stock = ?, condition_status = ?
+                dewey_no = ?, call_number = ?, isbn = ?, category = ?, total_count = ?, available_stock = ?, condition_status = ?, scan_image_path = ?
             WHERE id = ?
         ");
         $updateStmt->execute([
             $no_induk, $title, $author, $publisher, $publish_location, $publish_year,
-            $dewey_no, $call_number, $isbn, $category, $total_count, $available_stock, $condition_status, $id
+            $dewey_no, $call_number, $isbn, $category, $total_count, $available_stock, $condition_status, $scan_image_path, $id
         ]);
 
         header("Location: arsip_buku.php?msg=updated");
         exit;
-    } catch (PDOException $e) {
-        $error_msg = "Gagal memperbarui data: " . $e->getMessage();
+    } catch (Exception $e) {
+        error_log('Error update_buku: ' . $e->getMessage());
+        $error_msg = ($e instanceof PDOException)
+            ? 'Gagal memperbarui data buku. Periksa kembali isian Anda.'
+            : $e->getMessage();
     }
 }
 
@@ -83,7 +108,7 @@ require_once 'partials/sidebar.php';
 
         <div class="card shadow-sm border-0">
             <div class="card-body p-4">
-                <form method="POST">
+                <form method="POST" enctype="multipart/form-data">
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold">No. Induk Buku</label>
@@ -117,22 +142,23 @@ require_once 'partials/sidebar.php';
 
                     <div class="row mb-3">
                         <div class="col-md-3">
-                            <label class="form-label fw-semibold">Klasifikasi DDC</label>
-                            <input type="text" name="dewey_no" class="form-control" placeholder="000 - 900" value="<?= htmlspecialchars($buku['dewey_no'] ?? ''); ?>">
+                            <label class="form-label fw-semibold">Klasifikasi DDC (e-DDC)</label>
+                            <input type="text" name="dewey_no" list="ddcList" class="form-control" placeholder="Ketik kode / subjek..." value="<?= htmlspecialchars($buku['dewey_no'] ?? ''); ?>">
+                            <?php render_ddc_datalist(); ?>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Nomor Panggil</label>
                             <input type="text" name="call_number" class="form-control" placeholder="Misal: 510 BUD m" value="<?= htmlspecialchars($buku['call_number'] ?? ''); ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label fw-semibold">ISBN</label>
-                            <input type="text" name="isbn" class="form-control" value="<?= htmlspecialchars($buku['isbn'] ?? ''); ?>">
+                            <label class="form-label fw-semibold">ISBN <span class="text-danger">*</span></label>
+                            <input type="text" name="isbn" class="form-control" value="<?= htmlspecialchars($buku['isbn'] ?? ''); ?>" required>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Kategori</label>
                             <select name="category" class="form-select">
-                                <?php foreach (['Koleksi Umum', 'Buku Paket', 'Referensi', 'Fiksi'] as $catOpt): ?>
-                                    <option value="<?= $catOpt; ?>" <?= ($buku['category'] ?? '') === $catOpt ? 'selected' : ''; ?>><?= $catOpt; ?></option>
+                                <?php foreach (get_book_categories() as $catOpt): ?>
+                                    <option value="<?= esc($catOpt); ?>" <?= ($buku['category'] ?? '') === $catOpt ? 'selected' : ''; ?>><?= esc($catOpt); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -154,6 +180,19 @@ require_once 'partials/sidebar.php';
                                     <option value="<?= $condOpt; ?>" <?= ($buku['condition_status'] ?? 'Tersedia') === $condOpt ? 'selected' : ''; ?>><?= $condOpt; ?></option>
                                 <?php endforeach; ?>
                             </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-4 p-3 border rounded">
+                        <label class="form-label fw-semibold">Gambar Sampul Buku / Arsip Fisik (Opsional)</label>
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <?php if (!empty($buku['scan_image_path']) && file_exists(__DIR__ . '/' . $buku['scan_image_path'])): ?>
+                                <img src="<?= htmlspecialchars($buku['scan_image_path']); ?>" alt="Sampul Buku" class="rounded border" style="height: 84px; width: 64px; object-fit: cover;">
+                            <?php endif; ?>
+                            <div class="flex-grow-1">
+                                <input type="file" name="cover_image" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                                <div class="form-text small">Format JPG, PNG, atau WEBP (maks. 5 MB). Gambar akan tampil otomatis di Katalog Publik.</div>
+                            </div>
                         </div>
                     </div>
 

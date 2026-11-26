@@ -50,7 +50,33 @@ try {
     $error_data = "Beberapa tabel belum tersedia atau terjadi kesalahan: " . $e->getMessage();
 }
 
-$pageTitle = 'Laporan & Rekapitulasi - Arsip Pustaka';
+$rekapYear  = (int)($_GET['rekap_tahun'] ?? date('Y'));
+$rekapMonth = (int)($_GET['rekap_bulan'] ?? 0);
+$monthlyTotals = array_fill(1, 12, 0);
+$classRecap = [];
+try {
+    $stmtM = db()->prepare("SELECT MONTH(loan_date) AS bln, COUNT(*) AS jml FROM loans WHERE YEAR(loan_date) = ? GROUP BY MONTH(loan_date)");
+    $stmtM->execute([$rekapYear]);
+    foreach ($stmtM->fetchAll() as $mr) {
+        $monthlyTotals[(int)$mr['bln']] = (int)$mr['jml'];
+    }
+
+    $sqlClass = "SELECT COALESCE(NULLIF(TRIM(class_name), ''), borrower_role) AS kelas, COUNT(*) AS total_pinjam,
+                 SUM(CASE WHEN status = 'Kembali' THEN 1 ELSE 0 END) AS kembali,
+                 SUM(CASE WHEN status IN ('Dipinjam', 'Terlambat') THEN 1 ELSE 0 END) AS belum_kembali
+                 FROM loans WHERE YEAR(loan_date) = ?";
+    $pClass = [$rekapYear];
+    if ($rekapMonth >= 1 && $rekapMonth <= 12) {
+        $sqlClass .= " AND MONTH(loan_date) = ?";
+        $pClass[] = $rekapMonth;
+    }
+    $sqlClass .= " GROUP BY kelas ORDER BY total_pinjam DESC, kelas ASC";
+    $stmtC = db()->prepare($sqlClass);
+    $stmtC->execute($pClass);
+    $classRecap = $stmtC->fetchAll();
+} catch (PDOException $e) {}
+
+$pageTitle = 'Laporan & Rekapitulasi - Perpustakaan Aksara';
 require_once 'partials/header.php';
 require_once 'partials/sidebar.php';
 ?>
@@ -130,6 +156,11 @@ require_once 'partials/sidebar.php';
             <li class="nav-item" role="presentation">
                 <button class="nav-link fw-bold text-muted border-0 bg-transparent" id="uji-tab" data-bs-toggle="tab" data-bs-target="#uji" type="button" role="tab" aria-selected="false" onclick="changeTabStyle(this)">
                     Riwayat & Akurasi OCR (Levenshtein)
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-bold text-muted border-0 bg-transparent" id="rekap-tab" data-bs-toggle="tab" data-bs-target="#rekapPinjam" type="button" role="tab" aria-selected="false" onclick="changeTabStyle(this)">
+                    Rekap Peminjaman Bulanan (Per Kelas)
                 </button>
             </li>
         </ul>
@@ -285,6 +316,80 @@ require_once 'partials/sidebar.php';
                 </div>
             </div>
 
+            <div class="tab-pane fade" id="rekapPinjam" role="tabpanel" aria-labelledby="rekap-tab">
+                <div class="print-header">
+                    <h4>REKAPITULASI PEMINJAMAN BULANAN PER KELAS</h4>
+                    <h5>PERPUSTAKAAN AKSARA SMP NEGERI 3 GUNUNGSINDUR (TAHUN <?= $rekapYear; ?>)</h5>
+                    <hr>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
+                    <h5 class="fw-bold mb-0">Grafik & Rekap Peminjaman Per Kelas</h5>
+                    <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+                        <input type="hidden" name="tab" value="rekap">
+                        <select name="rekap_bulan" class="form-select form-select-sm" style="width: auto;">
+                            <option value="0">Semua Bulan</option>
+                            <?php
+                            $namaBulan = [1=>'Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+                            foreach ($namaBulan as $num => $nm): ?>
+                                <option value="<?= $num; ?>" <?= $rekapMonth === $num ? 'selected' : ''; ?>><?= $nm; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <select name="rekap_tahun" class="form-select form-select-sm" style="width: auto;">
+                            <?php for ($y = (int)date('Y'); $y >= (int)date('Y') - 4; $y--): ?>
+                                <option value="<?= $y; ?>" <?= $rekapYear === $y ? 'selected' : ''; ?>><?= $y; ?></option>
+                            <?php endfor; ?>
+                        </select>
+                        <button type="submit" class="btn btn-primary btn-sm">Tampilkan</button>
+                        <button type="button" onclick="window.print()" class="btn btn-outline-secondary btn-sm"><i class="bi bi-printer"></i> Cetak</button>
+                    </form>
+                </div>
+
+                <div class="row g-4 mb-4">
+                    <div class="col-lg-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold small mb-2">Tren Peminjaman per Bulan (<?= $rekapYear; ?>)</h6>
+                            <canvas id="chartPinjamBulan" height="190"></canvas>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold small mb-2">Total Peminjaman per Kelas <?= $rekapMonth > 0 ? '(' . $namaBulan[$rekapMonth] . ' ' . $rekapYear . ')' : '(' . $rekapYear . ')'; ?></h6>
+                            <canvas id="chartPinjamKelas" height="190"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-striped table-hover mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th style="width: 6%;">No</th>
+                                <th>Kelas / Jabatan</th>
+                                <th class="text-center">Total Peminjaman</th>
+                                <th class="text-center">Sudah Kembali</th>
+                                <th class="text-center">Belum Kembali</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (!empty($classRecap)): ?>
+                                <?php $no = 1; foreach ($classRecap as $cr): ?>
+                                <tr>
+                                    <td><?= $no++; ?></td>
+                                    <td class="fw-semibold"><?= htmlspecialchars($cr['kelas']); ?></td>
+                                    <td class="text-center fw-bold"><?= (int)$cr['total_pinjam']; ?></td>
+                                    <td class="text-center text-success"><?= (int)$cr['kembali']; ?></td>
+                                    <td class="text-center text-danger fw-semibold"><?= (int)$cr['belum_kembali']; ?></td>
+                                </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr><td colspan="5" class="text-center text-muted">Belum ada transaksi peminjaman pada periode ini.</td></tr>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
         </div>
     </div>
 </main>
@@ -340,4 +445,57 @@ function exportTableToExcel(tableID, filename = ''){
 }
 </script>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'rekap') {
+        const rekapTabBtn = document.getElementById('rekap-tab');
+        if (rekapTabBtn) {
+            new bootstrap.Tab(rekapTabBtn).show();
+            changeTabStyle(rekapTabBtn);
+        }
+    }
+
+    const monthlyData = <?= json_encode(array_values($monthlyTotals)); ?>;
+    const classLabels = <?= json_encode(array_column($classRecap, 'kelas')); ?>;
+    const classCounts = <?= json_encode(array_map('intval', array_column($classRecap, 'total_pinjam'))); ?>;
+
+    const ctxMonth = document.getElementById('chartPinjamBulan');
+    if (ctxMonth && window.Chart) {
+        new Chart(ctxMonth, {
+            type: 'line',
+            data: {
+                labels: ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'],
+                datasets: [{
+                    label: 'Jumlah Peminjaman',
+                    data: monthlyData,
+                    borderColor: '#2563eb',
+                    backgroundColor: 'rgba(37,99,235,0.15)',
+                    fill: true,
+                    tension: 0.3
+                }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+        });
+    }
+
+    const ctxClass = document.getElementById('chartPinjamKelas');
+    if (ctxClass && window.Chart) {
+        new Chart(ctxClass, {
+            type: 'bar',
+            data: {
+                labels: classLabels.length ? classLabels : ['Belum ada data'],
+                datasets: [{
+                    label: 'Total Pinjam',
+                    data: classCounts.length ? classCounts : [0],
+                    backgroundColor: '#10b981',
+                    borderRadius: 6
+                }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+        });
+    }
+});
+</script>
 <?php require_once 'partials/footer.php'; ?>

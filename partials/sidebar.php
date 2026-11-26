@@ -24,7 +24,7 @@ $roleBadge = [
       </div>
     <?php endif; ?>
     <div>
-      <h6 class="fw-bold mb-0 text-white">ARSIP PUSTAKA</h6>
+      <h6 class="fw-bold mb-0 text-white">PERPUSTAKAAN AKSARA</h6>
       <small class="text-info d-block" style="font-size:0.74rem;">SMPN 3 GUNUNGSINDUR</small>
       <span class="badge <?php echo $roleBadge['class']; ?> mt-1" style="font-size:0.68rem;">
         <?php echo esc($roleBadge['label']); ?>
@@ -60,7 +60,7 @@ $roleBadge = [
     </a>
 
     <div class="px-3 pt-3 pb-1 text-uppercase text-secondary fw-semibold" style="font-size:0.7rem;">Sistem & Publik</div>
-    <a href="index.php" target="_blank" class="list-group-item list-group-item-action">
+    <a href="index.php" class="list-group-item list-group-item-action">
       <i class="fa fa-globe sidebar-icon"></i> Katalog Publik (OPAC)
     </a>
     <?php if ($userRole === 'admin'): ?>
@@ -102,5 +102,41 @@ $roleBadge = [
   }
   #appSidebar .list-group-item.active .sidebar-icon {
     color: #ffffff !important;
+  }
+  body.app-layout, .main-content {
+    overflow-x: clip !important;
+  }
+  .main-content {
+    transition: margin-left 0.25s ease, width 0.25s ease;
+  }
+  #appSidebar {
+    transition: transform 0.25s ease;
+  }
+  @media (min-width: 992px) {
+    body.sidebar-collapsed #appSidebar {
+      transform: translateX(-100%);
+    }
+    body.sidebar-collapsed .main-content {
+      margin-left: 0 !important;
+      width: 100% !important;
+    }
+  }
+  #sidebarToggleBtn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    flex-shrink: 0;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  #sidebarToggleBtn:hover {
+    background-color: rgba(148, 163, 184, 0.18);
+    color: #2563eb;
   }
 </style>

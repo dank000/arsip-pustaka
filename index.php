@@ -17,9 +17,11 @@ if ($q !== '') {
 
 if ($cat !== '') {
     if ($cat === 'Buku Paket Siswa') {
-        $where[] = "(category = 'Buku Paket Siswa' OR category = 'Buku Paket')";
+        $where[] = "(category IN ('Buku Paket Siswa', 'Buku Paket', 'Buku Modul'))";
     } elseif ($cat === 'Buku Non-Pelajaran') {
-        $where[] = "(category = 'Buku Non-Pelajaran' OR category = 'Fiksi' OR category = 'Koleksi Umum')";
+        $where[] = "(category IN ('Buku Non-Pelajaran', 'Fiksi', 'Non-Fiksi', 'Koleksi Umum'))";
+    } elseif ($cat === 'Referensi') {
+        $where[] = "(category IN ('Referensi', 'Ensiklopedia'))";
     } else {
         $where[]  = "category = ?";
         $params[] = $cat;
@@ -41,7 +43,7 @@ $theme = get_setting('theme', 'light');
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Katalog Perpustakaan - <?php echo esc($schoolName); ?></title>
+  <title>Perpustakaan Aksara - <?php echo esc($schoolName); ?></title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="assets/css/style.modern.css?v=<?php echo time(); ?>">
@@ -60,12 +62,15 @@ $theme = get_setting('theme', 'light');
           </div>
         <?php endif; ?>
         <div>
-          <div class="fw-bold lh-sm">PERPUSTAKAAN DIGITAL</div>
+          <div class="fw-bold lh-sm">PERPUSTAKAAN AKSARA</div>
           <small class="text-muted d-block" style="font-size:0.75rem;"><?php echo esc($schoolName); ?></small>
         </div>
       </a>
 
       <div class="d-flex align-items-center gap-3">
+        <a href="#info-perpustakaan" class="btn btn-link btn-sm text-decoration-none d-none d-md-inline-block fw-semibold">
+          <i class="fa fa-circle-info me-1"></i> Profil & Tata Tertib
+        </a>
         <!-- Swipe Toggle Switch Tema -->
         <div class="theme-switch-wrapper" title="Geser untuk mengubah mode Terang / Gelap">
           <a href="index.php?toggle_theme=1" class="theme-swipe-switch" aria-label="Toggle Theme">
@@ -263,19 +268,167 @@ $theme = get_setting('theme', 'light');
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
+
+    <section id="info-perpustakaan" class="mt-5 pt-4 border-top">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h5 class="fw-bold mb-1"><i class="fa fa-landmark text-primary me-2"></i>Informasi Perpustakaan Aksara</h5>
+          <p class="small text-muted mb-0">Struktur Organigram, Tata Tertib, Larangan, dan Sanksi Pelanggaran <?php echo esc($schoolName); ?></p>
+        </div>
+      </div>
+
+      <div class="card shadow-sm border-0">
+        <div class="card-header bg-transparent border-bottom px-3 pt-3 pb-0">
+          <ul class="nav nav-tabs card-header-tabs" id="infoPerpusTab" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button class="nav-link active fw-semibold small" data-bs-toggle="tab" data-bs-target="#tabOrganigram" type="button" role="tab">
+                <i class="fa fa-sitemap me-1"></i> Struktur Organigram
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link fw-semibold small" data-bs-toggle="tab" data-bs-target="#tabTataTertib" type="button" role="tab">
+                <i class="fa fa-clipboard-list me-1"></i> Tata Tertib (11)
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link fw-semibold small" data-bs-toggle="tab" data-bs-target="#tabLarangan" type="button" role="tab">
+                <i class="fa fa-ban me-1 text-danger"></i> Larangan (5)
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link fw-semibold small" data-bs-toggle="tab" data-bs-target="#tabSanksi" type="button" role="tab">
+                <i class="fa fa-scale-balanced me-1 text-warning"></i> Sanksi Pelanggaran
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card-body p-4">
+          <div class="tab-content">
+            <div class="tab-pane fade show active" id="tabOrganigram" role="tabpanel">
+              <div class="text-center mb-4">
+                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-3 py-2">
+                  STRUKTUR ORGANIGRAM PERPUSTAKAAN AKSARA
+                </span>
+              </div>
+              <div class="d-flex flex-column align-items-center">
+                <div class="card border-primary shadow-sm text-center px-4 py-3" style="min-width: 280px; max-width: 340px;">
+                  <div class="small text-uppercase fw-bold text-primary">Kepala Sekolah</div>
+                  <div class="fw-bold mt-1">Wiwit Anggraini, S.Pd., MM.</div>
+                  <small class="text-muted">NIP. 197805232003122007</small>
+                </div>
+                <div class="border-start border-2 border-primary" style="height: 24px;"></div>
+                <div class="card border-info shadow-sm text-center px-4 py-3" style="min-width: 280px; max-width: 340px;">
+                  <div class="small text-uppercase fw-bold text-info">Koordinator Perpustakaan</div>
+                  <div class="fw-bold mt-1">Katharina Etyk Sumaryati, S.Pd., M.Pd.</div>
+                  <small class="text-muted">NIP. 197205192008012002</small>
+                </div>
+                <div class="border-start border-2 border-info" style="height: 24px;"></div>
+                <div class="card border-success shadow-sm text-center px-4 py-3" style="min-width: 280px; max-width: 340px;">
+                  <div class="small text-uppercase fw-bold text-success">Pustakawan</div>
+                  <div class="fw-bold mt-1">Winda Julianti</div>
+                </div>
+                <div class="border-start border-2 border-secondary" style="height: 20px;"></div>
+                <div class="row g-3 justify-content-center w-100" style="max-width: 620px;">
+                  <div class="col-sm-6">
+                    <div class="card border shadow-sm text-center p-3 h-100">
+                      <i class="fa fa-user-graduate text-primary fs-4 mb-1"></i>
+                      <div class="fw-bold small">SISWA/SISWI</div>
+                      <small class="text-muted"><?php echo esc($schoolName); ?></small>
+                    </div>
+                  </div>
+                  <div class="col-sm-6">
+                    <div class="card border shadow-sm text-center p-3 h-100">
+                      <i class="fa fa-chalkboard-user text-success fs-4 mb-1"></i>
+                      <div class="fw-bold small">GURU-GURU</div>
+                      <small class="text-muted"><?php echo esc($schoolName); ?></small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-pane fade" id="tabTataTertib" role="tabpanel">
+              <h6 class="fw-bold mb-3">Peraturan Tata Tertib Perpustakaan Aksara <?php echo esc($schoolName); ?></h6>
+              <ol class="list-group list-group-numbered list-group-flush small">
+                <li class="list-group-item bg-transparent">Siswa, Guru, Karyawan, serta pengunjung lain yang memasuki ruang perpustakaan diharapkan melapor kepada pengelola/petugas perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Selama berada di ruang perpustakaan harap menjaga kebersihan untuk mendapatkan kenyamanan bersama.</li>
+                <li class="list-group-item bg-transparent">Selama berada di ruang perpustakaan harap menjaga kesopanan, ketertiban, dan ketenangan supaya tidak mengganggu orang lain yang sedang membaca/belajar.</li>
+                <li class="list-group-item bg-transparent">Peminjam buku/bahan pustaka lainnya harus memperlihatkan kartu anggota perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Peminjam diperbolehkan mengambil sendiri buku-buku bahan pustaka yang akan dipinjam dan melaporkan kepada petugas perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Setelah membaca buku-buku dan bahan pustaka lainnya harus diletakkan kembali pada tempatnya semula.</li>
+                <li class="list-group-item bg-transparent">Peminjam harus mengembalikan pinjaman buku/bahan pustaka lainnya sesuai waktu yang sudah ditetapkan oleh petugas perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Siswa-siswi diperbolehkan belajar di ruang perpustakaan setelah terlebih dahulu melapor kepada pengelola/petugas perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Anggota perpustakaan SMPN 3 Gunungsindur harus merawat buku-buku/bahan pustaka lainnya yang dipinjam supaya tidak rusak/kotor.</li>
+                <li class="list-group-item bg-transparent">Buku-buku/bahan pustaka lainnya yang dipinjam kemudian hilang, harap segera melapor kepada petugas perpustakaan.</li>
+                <li class="list-group-item bg-transparent">Pengunjung wajib mematuhi segala peraturan dan tata tertib perpustakaan.</li>
+              </ol>
+            </div>
+
+            <div class="tab-pane fade" id="tabLarangan" role="tabpanel">
+              <h6 class="fw-bold text-danger mb-3"><i class="fa fa-triangle-exclamation me-1"></i> Larangan yang Harus Diperhatikan</h6>
+              <div class="row g-2">
+                <?php
+                  $laranganList = [
+                    'Dilarang meminjam buku mempergunakan kartu anggota orang lain.',
+                    'Dilarang memakai topi, jaket, serta membawa tas ke dalam ruang perpustakaan.',
+                    'Dilarang membawa makanan/minuman serta benda lain yang tidak berhubungan dengan keperluan perpustakaan.',
+                    'Dilarang makan, minum, merokok, atau hal-hal lain yang bisa menodai barang-barang di ruang perpustakaan.',
+                    'Dilarang mencorat-coret, menggunting, atau merobek buku-buku/bahan pustaka lainnya.'
+                  ];
+                  foreach ($laranganList as $idx => $item):
+                ?>
+                  <div class="col-md-6">
+                    <div class="d-flex align-items-start gap-2 p-3 rounded-3 border border-danger border-opacity-25 bg-danger bg-opacity-10 h-100 small">
+                      <span class="badge bg-danger rounded-pill"><?php echo $idx + 1; ?></span>
+                      <span><?php echo esc($item); ?></span>
+                    </div>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+            </div>
+
+            <div class="tab-pane fade" id="tabSanksi" role="tabpanel">
+              <h6 class="fw-bold text-warning mb-3"><i class="fa fa-gavel me-1"></i> Sanksi Pelanggaran</h6>
+              <div class="d-flex flex-column gap-2 small mb-4">
+                <div class="p-3 rounded-3 border border-warning border-opacity-50 bg-warning bg-opacity-10">
+                  <strong>1.</strong> Setiap pengunjung/peminjam yang tidak mematuhi ketentuan peraturan atau ketertiban perpustakaan SMPN 3 Gunungsindur akan dikenakan sanksi.
+                </div>
+                <div class="p-3 rounded-3 border border-warning border-opacity-50 bg-warning bg-opacity-10">
+                  <strong>2.</strong> Buku-buku/bahan pustaka lainnya yang rusak akibat kelalaian peminjam maka harus dipertanggungjawabkan sesuai kebijakan dan ketentuan yang berlaku di perpustakaan.
+                </div>
+              </div>
+              <div class="row text-center small text-muted pt-3 border-top">
+                <div class="col-6">
+                  <div>Mengetahui, Kepala Sekolah</div>
+                  <div class="fw-bold text-body mt-2">Wiwit Anggraini, S.Pd., MM.</div>
+                  <div>NIP. 197805232003122007</div>
+                </div>
+                <div class="col-6">
+                  <div>Koordinator Perpustakaan</div>
+                  <div class="fw-bold text-body mt-2">Katharina Etyk Sumaryati, S.Pd., M.Pd.</div>
+                  <div>NIP. 197205192008012002</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="py-3 px-4 border-top text-muted small mt-auto" style="background: var(--bg-card);">
     <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
-        &copy; <?php echo date('Y'); ?> <strong><?php echo esc($schoolName); ?></strong> • Perpustakaan Sekolah Digital
+        &copy; <?php echo date('Y'); ?> <strong>Perpustakaan Aksara</strong> • <?php echo esc($schoolName); ?>
       </div>
       <div>
-        <span class="badge bg-secondary bg-opacity-10 text-secondary border">Cloud Vision OCR & Levenshtein Distance</span>
+        <span>Sistem Informasi Perpustakaan Sekolah</span>
       </div>
     </div>
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
   <script>
     if (window.anime) {

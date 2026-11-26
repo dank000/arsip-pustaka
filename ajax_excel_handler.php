@@ -14,18 +14,23 @@ use PhpOffice\PhpSpreadsheet\Style\Protection;
 $pdo = db();
 $action = $_REQUEST['action'] ?? '';
 
-// 1. LIVE SEARCH BUKU UNTUK MODAL PEMINJAMAN (JSON)
 if ($action === 'search_books') {
     header('Content-Type: application/json');
     $q = trim($_GET['q'] ?? '');
-    $sql = "SELECT id, archive_code, no_induk, title, author, category, total_count, available_stock 
-            FROM archives 
+    $cleanDigits = preg_replace('/[^0-9Xx]/', '', $q);
+    $sql = "SELECT id, archive_code, no_induk, isbn, title, author, category, total_count, available_stock
+            FROM archives
             WHERE available_stock > 0 AND condition_status = 'Tersedia'";
     $params = [];
     if ($q !== '') {
-        $sql .= " AND (title LIKE ? OR no_induk LIKE ? OR author LIKE ? OR archive_code LIKE ?)";
+        $sql .= " AND (title LIKE ? OR no_induk LIKE ? OR author LIKE ? OR archive_code LIKE ? OR isbn LIKE ?";
         $like = "%$q%";
-        $params = [$like, $like, $like, $like];
+        $params = [$like, $like, $like, $like, $like];
+        if (strlen($cleanDigits) >= 4) {
+            $sql .= " OR REPLACE(REPLACE(COALESCE(isbn, ''), '-', ''), ' ', '') LIKE ?";
+            $params[] = "%$cleanDigits%";
+        }
+        $sql .= ")";
     }
     $sql .= " ORDER BY title ASC LIMIT 15";
     $stmt = $pdo->prepare($sql);
@@ -280,4 +285,207 @@ if ($action === 'import_members_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') 
         header('Location: sirkulasi.php?msg=member_err');
         exit;
     }
+}
+
+if ($action === 'export_unreturned_xlsx') {
+    $pdo->query("UPDATE loans SET status = 'Terlambat' WHERE status = 'Dipinjam' AND due_date < CURDATE()");
+    $rows = $pdo->query("
+        SELECT l.loan_code, l.borrower_name, l.borrower_id, l.borrower_role, l.class_name,
+               a.title, a.no_induk, l.loan_date, l.due_date, l.status
+        FROM loans l
+        JOIN archives a ON a.id = l.archive_id
+        WHERE l.status IN ('Dipinjam', 'Terlambat')
+        ORDER BY l.class_name ASC, l.borrower_name ASC, l.loan_date ASC
+    ")->fetchAll();
+
+    $spreadsheet = new Spreadsheet();
+    $sheet = $spreadsheet->getActiveSheet();
+    $sheet->setTitle('Belum Kembali');
+
+    $sheet->mergeCells('A1:K1');
+    $sheet->setCellValue('A1', 'LAPORAN PEMINJAMAN BELUM KEMBALI - PERPUSTAKAAN AKSARA SMPN 3 GUNUNGSINDUR (' . date('d/m/Y') . ')');
+    $sheet->getStyle('A1:K1')->getFont()->setBold(true)->setSize(12);
+    $sheet->getStyle('A1:K1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+    $sheet->getRowDimension(1)->setRowHeight(26);
+
+    $headers = [
+        'A2' => 'No', 'B2' => 'Kode Pinjam', 'C2' => 'Nama Peminjam', 'D2' => 'NIS / NIP',
+        'E2' => 'Kategori', 'F2' => 'Kelas / Jabatan', 'G2' => 'Judul Buku',
+        'H2' => 'No. Induk', 'I2' => 'Tgl Pinjam', 'J2' => 'Batas Kembali', 'K2' => 'Status'
+    ];
+    foreach ($headers as $cell => $val) {
+        $sheet->setCellValue($cell, $val);
+    }
+    $sheet->getStyle('A2:K2')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+    $sheet->getStyle('A2:K2')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF0F172A');
+    $sheet->getStyle('A2:K2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+
+    $rowNum = 3;
+    foreach ($rows as $idx => $r) {
+        $sheet->fromArray([
+            $idx + 1,
+            $r['loan_code'],
+            $r['borrower_name'],
+            $r['borrower_id'] ?: '-',
+            $r['borrower_role'],
+            $r['class_name'] ?: '-',
+            $r['title'],
+            $r['no_induk'],
+            date('d/m/Y', strtotime($r['loan_date'])),
+            date('d/m/Y', strtotime($r['due_date'])),
+            $r['status']
+        ], null, 'A' . $rowNum);
+        $rowNum++;
+    }
+
+    $sheet->getStyle('D3:D' . max(3, $rowNum))->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+    foreach (range('A', 'K') as $col) {
+        $sheet->getColumnDimension($col)->setAutoSize(true);
+    }
+    $sheet->freezePane('A3');
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header('Content-Disposition: attachment; filename="Laporan_Belum_Kembali_' . date('Ymd') . '.xlsx"');
+    header('Cache-Control: max-age=0');
+    $writer = new Xlsx($spreadsheet);
+    $writer->save('php://output');
+    exit;
+}
+
+if ($action === 'export_promotion_template_xlsx') {
+    $spreadsheet = new Spreadsheet();
+    $sheet = $spreadsheet->getActiveSheet();
+    $sheet->setTitle('Kenaikan Kelas');
+
+    $sheet->mergeCells('A1:B1');
+    $sheet->setCellValue('A1', 'Isi Nama Lengkap (harus sama dengan Database Anggota) dan Kelas Baru mulai Baris 4.');
+    $sheet->getStyle('A1:B1')->getFont()->setBold(true)->getColor()->setARGB('FF991B1B');
+    $sheet->getStyle('A1:B1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFEF3C7');
+    $sheet->getRowDimension(1)->setRowHeight(24);
+
+    $sheet->setCellValue('A2', 'Nama Lengkap Siswa');
+    $sheet->setCellValue('B2', 'Kelas Baru');
+    $sheet->getStyle('A2:B2')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+    $sheet->getStyle('A2:B2')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF0F172A');
+
+    $sheet->fromArray(['Contoh: Ahmad Fauzan Ramadhan', '8.1'], null, 'A3');
+    $sheet->getStyle('A3:B3')->getFont()->setItalic(true)->getColor()->setARGB('FF64748B');
+    foreach (['A', 'B'] as $col) {
+        $sheet->getColumnDimension($col)->setAutoSize(true);
+    }
+    $sheet->freezePane('A4');
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header('Content-Disposition: attachment; filename="Template_Kenaikan_Kelas_Perpustakaan_Aksara.xlsx"');
+    header('Cache-Control: max-age=0');
+    $writer = new Xlsx($spreadsheet);
+    $writer->save('php://output');
+    exit;
+}
+
+if ($action === 'import_promotion_xlsx' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!isset($_FILES['promotion_excel']) || $_FILES['promotion_excel']['error'] !== UPLOAD_ERR_OK) {
+        header('Location: sirkulasi.php?msg=promote_err');
+        exit;
+    }
+    try {
+        $spreadsheet = IOFactory::load($_FILES['promotion_excel']['tmp_name']);
+        $rows = $spreadsheet->getActiveSheet()->toArray();
+        $updated = 0;
+
+        $stmtUpd = $pdo->prepare("UPDATE members SET class_name = ? WHERE LOWER(TRIM(fullname)) = LOWER(TRIM(?)) AND member_type = 'Siswa'");
+        foreach ($rows as $idx => $r) {
+            if ($idx < 3) continue;
+            $name = trim((string)($r[0] ?? ''));
+            $newClass = trim((string)($r[1] ?? ''));
+            if ($name === '' || $newClass === '') continue;
+            $stmtUpd->execute([$newClass, $name]);
+            if ($stmtUpd->rowCount() > 0) {
+                $updated++;
+            }
+        }
+        header("Location: sirkulasi.php?msg=promoted&count=$updated");
+        exit;
+    } catch (Exception $e) {
+        header('Location: sirkulasi.php?msg=promote_err');
+        exit;
+    }
+}
+
+if ($action === 'scan_isbn_photo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json');
+    if (!isset($_FILES['isbn_photo']) || $_FILES['isbn_photo']['error'] !== UPLOAD_ERR_OK) {
+        echo json_encode(['success' => false, 'message' => 'Foto barcode ISBN tidak ditemukan.']);
+        exit;
+    }
+
+    $rawBytes = file_get_contents($_FILES['isbn_photo']['tmp_name']);
+    if (@getimagesizefromstring($rawBytes) === false) {
+        echo json_encode(['success' => false, 'message' => 'File bukan gambar yang valid.']);
+        exit;
+    }
+
+    $apiKey = get_setting('google_vision_api_key', '');
+    if ($apiKey === '') {
+        echo json_encode(['success' => false, 'message' => 'API Key Google Cloud Vision belum diatur di Pengaturan.']);
+        exit;
+    }
+
+    $payload = json_encode([
+        'requests' => [[
+            'image' => ['content' => base64_encode($rawBytes)],
+            'features' => [['type' => 'TEXT_DETECTION']]
+        ]]
+    ]);
+
+    $ch = curl_init('https://vision.googleapis.com/v1/images:annotate?key=' . urlencode($apiKey));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    $isLocalEnv = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', '127.0.0.1', 'arsip-pustaka.test'], true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, !$isLocalEnv);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $isLocalEnv ? 0 : 2);
+    $resp = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode !== 200) {
+        echo json_encode(['success' => false, 'message' => 'Gagal membaca foto ISBN dari server OCR.']);
+        exit;
+    }
+
+    $data = json_decode($resp, true);
+    $text = $data['responses'][0]['fullTextAnnotation']['text'] ?? '';
+    $isbnFound = '';
+
+    if (preg_match('/(97[89][\d\-\s]{10,16})/', $text, $m)) {
+        $digits = preg_replace('/[^0-9]/', '', $m[1]);
+        if (strlen($digits) >= 13) {
+            $isbnFound = substr($digits, 0, 13);
+        }
+    }
+    if ($isbnFound === '' && preg_match('/\b(\d{9}[\dXx])\b/', preg_replace('/[\-\s]/', '', $text), $m)) {
+        $isbnFound = strtoupper($m[1]);
+    }
+
+    if ($isbnFound === '') {
+        echo json_encode(['success' => false, 'message' => 'Angka ISBN tidak terbaca jelas. Coba foto lebih dekat ke barcode ISBN.']);
+        exit;
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT id, archive_code, no_induk, isbn, title, author, category, total_count, available_stock
+        FROM archives
+        WHERE available_stock > 0 AND condition_status = 'Tersedia'
+          AND REPLACE(REPLACE(COALESCE(isbn, ''), '-', ''), ' ', '') LIKE ?
+        ORDER BY title ASC LIMIT 10
+    ");
+    $stmt->execute(['%' . $isbnFound . '%']);
+    echo json_encode([
+        'success' => true,
+        'isbn'    => $isbnFound,
+        'books'   => $stmt->fetchAll()
+    ]);
+    exit;
 }

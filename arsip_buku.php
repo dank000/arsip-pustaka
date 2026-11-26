@@ -1,31 +1,32 @@
 <?php
-$pageTitle = 'Data Arsip Buku Induk - Arsip Pustaka';
+$pageTitle = 'Data Arsip Buku Induk - Perpustakaan Aksara';
 $active = 'arsip_buku';
 require_once __DIR__ . '/includes/init.php';
+require_once __DIR__ . '/includes/ddc_data.php';
 require_login();
 
 $pdo = db();
 
-// 1. Proses Tambah Buku Manual
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_manual'])) {
     $archive_code = generate_archive_code($pdo);
     $no_induk     = trim($_POST['no_induk'] ?? '');
+    $isbn         = trim($_POST['isbn'] ?? '');
     $title        = trim($_POST['title'] ?? '');
-    $author       = trim($_POST['author'] ?? '-');
-    $publisher    = trim($_POST['publisher'] ?? '-');
+    $author       = trim($_POST['author'] ?? '-') ?: '-';
+    $publisher    = trim($_POST['publisher'] ?? '-') ?: '-';
     $publish_year = trim($_POST['publish_year'] ?? '');
     $dewey_no     = trim($_POST['dewey_no'] ?? '');
     $call_number  = trim($_POST['call_number'] ?? '');
-    $category     = trim($_POST['category'] ?? 'Koleksi Umum');
+    $category     = trim($_POST['category'] ?? 'Buku Paket');
     $total_count  = max(1, (int)($_POST['total_count'] ?? 1));
     $userId       = current_user()['id'] ?? null;
 
-    if ($no_induk !== '' && $title !== '') {
+    if ($no_induk !== '' && $title !== '' && $isbn !== '') {
         $stmtIns = $pdo->prepare("
-            INSERT INTO archives (archive_code, no_induk, call_number, dewey_no, title, author, publisher, publish_year, category, total_count, available_stock, digitized_by, verified_by, verification_status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')
+            INSERT INTO archives (archive_code, no_induk, isbn, call_number, dewey_no, title, author, publisher, publish_year, category, total_count, available_stock, digitized_by, verified_by, verification_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')
         ");
-        $stmtIns->execute([$archive_code, $no_induk, $call_number, $dewey_no, $title, $author, $publisher, $publish_year, $category, $total_count, $total_count, $userId, $userId]);
+        $stmtIns->execute([$archive_code, $no_induk, $isbn, $call_number, $dewey_no, $title, $author, $publisher, $publish_year, $category, $total_count, $total_count, $userId, $userId]);
         header("Location: arsip_buku.php?msg=added");
         exit;
     }
@@ -240,22 +241,24 @@ require_once 'partials/sidebar.php';
             </div>
             <div class="modal-body">
                 <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">No. Induk / Inventaris</label>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">No. Induk / Inventaris <span class="text-danger">*</span></label>
                         <input type="text" name="no_induk" class="form-control" placeholder="Contoh: 00412/PUST/2026" required>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">ISBN <span class="text-danger">*</span></label>
+                        <input type="text" name="isbn" class="form-control" placeholder="978-602-..." required>
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label small fw-semibold">Jenis Buku</label>
                         <select name="category" class="form-select">
-                            <option value="Buku Paket Siswa">Buku Paket / Pelajaran Siswa</option>
-                            <option value="Buku Guru">Buku Pegangan Guru</option>
-                            <option value="Buku Non-Pelajaran">Buku Non-Pelajaran (Novel / Bacaan)</option>
-                            <option value="Referensi">Referensi / Kamus / Ensiklopedia</option>
-                            <option value="Koleksi Umum">Koleksi Umum Lainnya</option>
+                            <?php foreach (get_book_categories() as $catOpt): ?>
+                                <option value="<?= esc($catOpt); ?>"><?= esc($catOpt); ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small fw-semibold">Judul Lengkap Buku</label>
+                        <label class="form-label small fw-semibold">Judul Lengkap Buku <span class="text-danger">*</span></label>
                         <input type="text" name="title" class="form-control" required>
                     </div>
                     <div class="col-md-6">
@@ -271,8 +274,8 @@ require_once 'partials/sidebar.php';
                         <input type="text" name="publish_year" value="<?= date('Y'); ?>" class="form-control">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Kode DDC (000-900)</label>
-                        <input type="text" name="dewey_no" class="form-control" placeholder="Misal: 510">
+                        <label class="form-label small fw-semibold">Kode DDC (e-DDC)</label>
+                        <input type="text" name="dewey_no" list="ddcList" class="form-control" placeholder="Ketik kode / subjek...">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small fw-semibold">Nomor Panggil</label>
@@ -395,4 +398,5 @@ require_once 'partials/sidebar.php';
     <?php endforeach; ?>
 <?php endif; ?>
 
+<?php render_ddc_datalist(); ?>
 <?php require_once 'partials/footer.php'; ?>

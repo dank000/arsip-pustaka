@@ -1,15 +1,15 @@
 <?php
 // partials/footer.php
 ?>
-  <footer class="mt-auto py-3 px-4 border-top text-muted small d-flex justify-content-between align-items-center" style="background: var(--bg-card);">
+  <footer id="appMainFooter" class="mt-auto py-3 px-4 border-top text-muted small d-flex flex-wrap justify-content-between align-items-center gap-2 no-print" style="background: var(--bg-card);">
     <div>
-      &copy; <?php echo date('Y'); ?> <strong>SMP Negeri 3 Gunungsindur</strong> • Sistem Digitalisasi Arsip Pustaka
+      &copy; <?php echo date('Y'); ?> <strong>Perpustakaan Aksara</strong> • SMP Negeri 3 Gunungsindur
     </div>
     <div>
-      <span class="badge bg-secondary bg-opacity-10 text-secondary border">Cloud Vision API + Levenshtein Distance</span>
+      <span>Sistem Informasi Perpustakaan Sekolah</span>
     </div>
   </footer>
-</div><!-- /.main-content -->
+</div>
 
 <div class="modal fade" id="logoutModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm">
@@ -20,7 +20,7 @@
         </div>
         <h6 class="fw-bold mb-1">Keluar dari Sesi?</h6>
         <p class="small text-muted mb-4">
-          Anda akan keluar dari sistem Arsip Pustaka dan perlu login kembali untuk mengakses dashboard.
+          Anda akan keluar dari sistem Perpustakaan Aksara dan perlu login kembali untuk mengakses dashboard.
         </p>
         <div class="d-flex justify-content-center gap-2">
           <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
@@ -41,6 +41,11 @@ document.addEventListener('DOMContentLoaded', function () {
   const sidebar = document.getElementById('appSidebar');
   const backdrop = document.getElementById('sidebarBackdrop');
   const mainContent = document.querySelector('.main-content');
+  const appFooter = document.getElementById('appMainFooter');
+
+  if (mainContent && appFooter && !mainContent.contains(appFooter)) {
+    mainContent.appendChild(appFooter);
+  }
 
   // Jika halaman belum punya .top-navbar, buatkan otomatis agar konsisten
   if (mainContent && !mainContent.querySelector('.top-navbar')) {
@@ -59,6 +64,7 @@ document.addEventListener('DOMContentLoaded', function () {
       if (span) firstDiv.appendChild(span);
       topNav.prepend(firstDiv);
     }
+    firstDiv.classList.add('d-flex', 'align-items-center', 'gap-2');
 
     let rightDiv = topNav.querySelector(':scope > div:last-child');
     if (!rightDiv || rightDiv === firstDiv) {
@@ -67,15 +73,18 @@ document.addEventListener('DOMContentLoaded', function () {
       topNav.appendChild(rightDiv);
     }
 
-    // 1. Tombol Hamburger Mobile
     if (sidebar && !document.getElementById('sidebarToggleBtn')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = 'sidebarToggleBtn';
-      btn.className = 'btn btn-sm btn-outline-secondary d-lg-none me-2';
-      btn.innerHTML = '<i class="fa fa-bars"></i>';
+      btn.title = 'Tampilkan / Sembunyikan Menu Samping';
+      btn.innerHTML = '<i class="fa fa-bars-staggered"></i>';
       btn.addEventListener('click', function () {
-        document.body.classList.toggle('sidebar-open');
+        if (window.innerWidth >= 992) {
+          document.body.classList.toggle('sidebar-collapsed');
+        } else {
+          document.body.classList.toggle('sidebar-open');
+        }
       });
       firstDiv.prepend(btn);
     }

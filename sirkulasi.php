@@ -8,7 +8,6 @@ $err = '';
 
 $pdo->query("UPDATE loans SET status = 'Terlambat' WHERE status = 'Dipinjam' AND due_date < CURDATE()");
 
-// 1. Proses Tambah Peminjaman Baru (beserta simpan otomatis anggota baru ke tabel members)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'borrow') {
     $archive_id    = (int)($_POST['archive_id'] ?? 0);
     $borrower_name = trim($_POST['borrower_name'] ?? '');
@@ -45,7 +44,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
             $pdo->prepare("UPDATE archives SET available_stock = available_stock - 1 WHERE id = ?")->execute([$archive_id]);
 
-            // Simpan/update otomatis ke master members jika ada NIS/NIP
             if ($borrower_id !== '') {
                 $pdo->prepare("
                     INSERT INTO members (nis_nip, fullname, member_type, class_name)
@@ -64,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-// 2. Proses Pengembalian Buku
+// 1. Proses Pengembalian Buku
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'return') {
     $loan_id = (int)($_POST['loan_id'] ?? 0);
     try {
@@ -93,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-// 3. Proses Hapus Transaksi
+// 2. Proses Hapus Transaksi
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete') {
     $loan_id = (int)($_POST['loan_id'] ?? 0);
     $stmtLoan = $pdo->prepare("SELECT * FROM loans WHERE id = ?");
@@ -110,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit;
 }
 
-// 4. Proses Tambah / Edit Anggota Manual
+// 3. Proses Tambah / Edit Anggota Manual
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_member') {
     $member_id = (int)($_POST['member_id'] ?? 0);
     $nis_nip   = trim($_POST['nis_nip'] ?? '');
@@ -142,7 +140,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-// 5. Proses Hapus Anggota Manual
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_member') {
     $member_id = (int)($_POST['member_id'] ?? 0);
     if ($member_id > 0) {
@@ -151,6 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     header('Location: sirkulasi.php?msg=member_deleted');
     exit;
 }
+
 
 $statActive   = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Dipinjam'")->fetchColumn();
 $statOverdue  = (int)$pdo->query("SELECT COUNT(*) FROM loans WHERE status = 'Terlambat'")->fetchColumn();
@@ -179,10 +177,41 @@ $stmtList = $pdo->prepare("
     FROM loans l
     JOIN archives a ON a.id = l.archive_id
     WHERE " . implode(' AND ', $where) . "
-    ORDER BY FIELD(l.status, 'Terlambat', 'Dipinjam', 'Kembali'), l.id DESC
+    ORDER BY l.id DESC
 ");
 $stmtList->execute($params);
 $loans = $stmtList->fetchAll();
+
+$displayGroups = [];
+$activeGroupIdx = [];
+foreach ($loans as $l) {
+    $isActive = ($l['status'] !== 'Kembali');
+    if ($isActive) {
+        $key = strtolower(trim($l['borrower_name'])) . '|' . strtolower(trim((string)$l['class_name']));
+        if (isset($activeGroupIdx[$key])) {
+            $displayGroups[$activeGroupIdx[$key]]['items'][] = $l;
+        } else {
+            $activeGroupIdx[$key] = count($displayGroups);
+            $displayGroups[] = [
+                'is_active_group' => true,
+                'borrower_name'   => $l['borrower_name'],
+                'borrower_role'   => $l['borrower_role'],
+                'class_name'      => $l['class_name'],
+                'borrower_id'     => $l['borrower_id'],
+                'items'           => [$l]
+            ];
+        }
+    } else {
+        $displayGroups[] = [
+            'is_active_group' => false,
+            'borrower_name'   => $l['borrower_name'],
+            'borrower_role'   => $l['borrower_role'],
+            'class_name'      => $l['class_name'],
+            'borrower_id'     => $l['borrower_id'],
+            'items'           => [$l]
+        ];
+    }
+}
 
 // Jika diarahkan dari tombol Pinjam di arsip_buku.php (?book_id=X)
 $preselectedBook = null;
@@ -225,6 +254,8 @@ include __DIR__ . '/partials/sidebar.php';
           elseif ($_GET['msg'] === 'member_imported') echo 'Berhasil mengimpor ' . (int)($_GET['count'] ?? 0) . ' data ke Database Anggota!';
           elseif ($_GET['msg'] === 'member_saved') echo 'Data anggota berhasil disimpan ke Database Anggota.';
           elseif ($_GET['msg'] === 'member_deleted') echo 'Data anggota berhasil dihapus dari Database Anggota.';
+          elseif ($_GET['msg'] === 'promoted') echo 'Berhasil memperbarui kelas untuk ' . (int)($_GET['count'] ?? 0) . ' siswa. Riwayat peminjaman kelas lama tetap terjaga.';
+          elseif ($_GET['msg'] === 'promote_err') echo 'Gagal memproses file Excel kenaikan kelas. Pastikan format sesuai template.';
         ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
       </div>
@@ -296,94 +327,102 @@ include __DIR__ . '/partials/sidebar.php';
       </form>
     </div>
 
-    <!-- Tabel Daftar Sirkulasi -->
     <div class="card shadow-sm p-4">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="fa fa-list-check text-primary me-2"></i> Daftar Transaksi Peminjaman & Pengembalian</h5>
-        <span class="badge bg-secondary"><?php echo count($loans); ?> Transaksi</span>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h5 class="fw-bold mb-0"><i class="fa fa-list-check text-primary me-2"></i> Riwayat Peminjaman & Pengembalian</h5>
+        <div class="d-flex align-items-center gap-2">
+          <a href="ajax_excel_handler.php?action=export_unreturned_xlsx" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+            <i class="fa fa-file-excel me-1"></i> Download Belum Kembali (.xlsx)
+          </a>
+          <span class="badge bg-secondary"><?php echo count($loans); ?> Transaksi</span>
+        </div>
       </div>
 
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
           <thead class="table-light">
             <tr>
-              <th>Kode Pinjam</th>
-              <th>Peminjam</th>
-              <th>Koleksi Buku</th>
-              <th>Tgl Pinjam</th>
-              <th>Batas Kembali</th>
-              <th>Tgl Kembali</th>
-              <th class="text-center">Status</th>
-              <th class="text-center" style="width: 150px;">Aksi</th>
+              <th style="width: 24%;">Peminjam</th>
+              <th>Rincian Buku & Riwayat Pinjaman (Terbaru di Atas)</th>
             </tr>
           </thead>
           <tbody>
-            <?php if (empty($loans)): ?>
+            <?php if (empty($displayGroups)): ?>
               <tr>
-                <td colspan="8" class="text-center text-muted py-4">
+                <td colspan="2" class="text-center text-muted py-4">
                   Belum ada data transaksi peminjaman buku. Klik <strong>Transaksi Pinjam Baru</strong> di kanan atas untuk memulai.
                 </td>
               </tr>
             <?php else: ?>
-              <?php foreach ($loans as $l): ?>
-                <?php
-                  $badge = 'bg-primary';
-                  if ($l['status'] === 'Terlambat') $badge = 'bg-danger';
-                  elseif ($l['status'] === 'Kembali') $badge = 'bg-success';
-                ?>
+              <?php foreach ($displayGroups as $grp): ?>
+                <?php $activeCount = count($grp['items']); ?>
                 <tr>
-                  <td class="fw-semibold small text-nowrap"><code><?php echo esc($l['loan_code']); ?></code></td>
-                  <td>
-                    <div class="fw-semibold"><?php echo esc($l['borrower_name']); ?></div>
-                    <small class="text-muted">
-                      <?php echo esc($l['borrower_role']); ?>
-                      <?php echo $l['class_name'] ? ' • ' . esc($l['class_name']) : ''; ?>
-                      <?php echo $l['borrower_id'] ? ' (' . esc($l['borrower_id']) . ')' : ''; ?>
+                  <td class="align-top">
+                    <div class="fw-bold"><?php echo esc($grp['borrower_name']); ?></div>
+                    <small class="text-muted d-block">
+                      <?php echo esc($grp['borrower_role']); ?>
+                      <?php echo $grp['class_name'] ? ' • ' . esc($grp['class_name']) : ''; ?>
+                      <?php echo $grp['borrower_id'] ? ' (' . esc($grp['borrower_id']) . ')' : ''; ?>
                     </small>
-                  </td>
-                  <td>
-                    <div class="fw-semibold"><?php echo esc($l['title']); ?></div>
-                    <small class="text-muted">No. Induk: <?php echo esc($l['no_induk']); ?></small>
-                  </td>
-                  <td class="small text-nowrap"><?php echo date('d/m/Y', strtotime($l['loan_date'])); ?></td>
-                  <td class="small fw-semibold text-nowrap"><?php echo date('d/m/Y', strtotime($l['due_date'])); ?></td>
-                  <td class="small text-nowrap">
-                    <?php if ($l['return_date']): ?>
-                      <?php echo date('d/m/Y', strtotime($l['return_date'])); ?>
-                      <?php if ((int)$l['fine_amount'] > 0): ?>
-                        <div class="text-danger small">Denda: Rp <?php echo number_format((int)$l['fine_amount'], 0, ',', '.'); ?></div>
-                      <?php endif; ?>
-                    <?php else: ?>
-                      <span class="text-muted">-</span>
+                    <?php if ($grp['is_active_group'] && $activeCount > 1): ?>
+                      <span class="badge bg-warning text-dark mt-1">
+                        <i class="fa fa-layer-group me-1"></i> <?php echo $activeCount; ?> Buku Belum Kembali
+                      </span>
                     <?php endif; ?>
                   </td>
-                  <td class="text-center">
-                    <span class="badge rounded-pill <?php echo $badge; ?>"><?php echo esc($l['status']); ?></span>
-                  </td>
-                  <td class="text-center">
-                    <div class="action-btn-group">
-                      <?php if ($l['status'] !== 'Kembali'): ?>
-                        <button type="button" class="btn btn-success btn-confirm-loan"
-                                title="Kembalikan Buku"
-                                data-action="return"
-                                data-id="<?php echo (int)$l['id']; ?>"
-                                data-code="<?php echo esc($l['loan_code']); ?>"
-                                data-borrower="<?php echo esc($l['borrower_name']); ?>"
-                                data-title="<?php echo esc($l['title']); ?>"
-                                data-status="<?php echo esc($l['status']); ?>">
-                          <i class="fa fa-check me-1"></i> Selesai
-                        </button>
-                      <?php endif; ?>
-                      <button type="button" class="btn btn-outline-danger btn-confirm-loan"
-                              title="Hapus Transaksi"
-                              data-action="delete"
-                              data-id="<?php echo (int)$l['id']; ?>"
-                              data-code="<?php echo esc($l['loan_code']); ?>"
-                              data-borrower="<?php echo esc($l['borrower_name']); ?>"
-                              data-title="<?php echo esc($l['title']); ?>"
-                              data-status="<?php echo esc($l['status']); ?>">
-                        <i class="fa fa-trash"></i>
-                      </button>
+                  <td>
+                    <div class="d-flex flex-column gap-2">
+                      <?php foreach ($grp['items'] as $idx => $l): ?>
+                        <?php
+                          $badge = 'bg-primary';
+                          if ($l['status'] === 'Terlambat') $badge = 'bg-danger';
+                          elseif ($l['status'] === 'Kembali') $badge = 'bg-success';
+                        ?>
+                        <div class="d-flex flex-nowrap justify-content-between align-items-start gap-3 <?php echo $idx > 0 ? 'pt-2 border-top' : ''; ?>">
+                          <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                              <code class="small flex-shrink-0"><?php echo esc($l['loan_code']); ?></code>
+                              <span class="badge rounded-pill <?php echo $badge; ?> flex-shrink-0"><?php echo esc($l['status']); ?></span>
+                            </div>
+                            <div class="fw-semibold text-break" style="line-height: 1.35;"><?php echo esc($l['title']); ?></div>
+                            <small class="text-muted d-block mt-1">
+                              No. Induk: <?php echo esc($l['no_induk']); ?>
+                              • Pinjam: <?php echo date('d/m/Y', strtotime($l['loan_date'])); ?>
+                              • Batas: <strong><?php echo date('d/m/Y', strtotime($l['due_date'])); ?></strong>
+                              <?php if ($l['return_date']): ?>
+                                • Kembali: <?php echo date('d/m/Y', strtotime($l['return_date'])); ?>
+                                <?php if ((int)$l['fine_amount'] > 0): ?>
+                                  <span class="text-danger fw-semibold">(Denda: Rp <?php echo number_format((int)$l['fine_amount'], 0, ',', '.'); ?>)</span>
+                                <?php endif; ?>
+                              <?php endif; ?>
+                            </small>
+                          </div>
+                          <div class="action-btn-group flex-shrink-0 pt-1">
+                            <?php if ($l['status'] !== 'Kembali'): ?>
+                              <button type="button" class="btn btn-success btn-sm btn-confirm-loan"
+                                      title="Kembalikan Buku"
+                                      data-action="return"
+                                      data-id="<?php echo (int)$l['id']; ?>"
+                                      data-code="<?php echo esc($l['loan_code']); ?>"
+                                      data-borrower="<?php echo esc($l['borrower_name']); ?>"
+                                      data-title="<?php echo esc($l['title']); ?>"
+                                      data-status="<?php echo esc($l['status']); ?>">
+                                <i class="fa fa-check me-1"></i> Selesai
+                              </button>
+                            <?php endif; ?>
+                            <button type="button" class="btn btn-outline-danger btn-sm btn-confirm-loan"
+                                    title="Hapus Transaksi"
+                                    data-action="delete"
+                                    data-id="<?php echo (int)$l['id']; ?>"
+                                    data-code="<?php echo esc($l['loan_code']); ?>"
+                                    data-borrower="<?php echo esc($l['borrower_name']); ?>"
+                                    data-title="<?php echo esc($l['title']); ?>"
+                                    data-status="<?php echo esc($l['status']); ?>">
+                              <i class="fa fa-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      <?php endforeach; ?>
                     </div>
                   </td>
                 </tr>
@@ -406,18 +445,22 @@ include __DIR__ . '/partials/sidebar.php';
       </div>
       <div class="modal-body">
         <div class="row g-3">
-          <!-- 1. Pencarian Buku Cerdas (Bukan Dropdown Panjang) -->
           <div class="col-12 position-relative">
             <label class="form-label fw-semibold">
-              1. Cari & Pilih Buku <span class="text-muted fw-normal small">(Ketik judul, pengarang, atau nomor induk)</span>
+              1. Cari / Scan Barcode ISBN Buku <span class="text-muted fw-normal small">(Judul, No. Induk, atau tembak barcode ISBN)</span>
             </label>
             <div class="input-group">
-              <span class="input-group-text"><i class="fa fa-search"></i></span>
+              <span class="input-group-text"><i class="fa fa-barcode"></i></span>
               <input type="text" id="bookSearchInput" class="form-control" autocomplete="off"
-                     placeholder="Ketik minimal 1 huruf untuk mencari koleksi buku yang tersedia..."
+                     placeholder="Ketik judul / No. Induk / scan barcode ISBN lalu Enter..."
                      value="<?php echo $preselectedBook ? esc('[' . $preselectedBook['no_induk'] . '] ' . $preselectedBook['title']) : ''; ?>" required>
+              <label for="isbnPhotoInput" class="btn btn-outline-primary mb-0" id="btnPhotoIsbn" title="Foto / Upload Gambar Barcode ISBN">
+                <i class="fa fa-camera me-1"></i> Foto ISBN
+              </label>
+              <input type="file" id="isbnPhotoInput" accept="image/*" capture="environment" class="d-none">
               <button type="button" class="btn btn-outline-secondary" id="clearBookBtn" title="Ganti Buku"><i class="fa fa-times"></i></button>
             </div>
+            <div id="isbnScanStatus" class="small mt-1 d-none"></div>
             <input type="hidden" name="archive_id" id="selectedArchiveId" value="<?php echo $preselectedBook ? (int)$preselectedBook['id'] : ''; ?>">
             <div id="bookSearchResults" class="search-Result-box"></div>
           </div>
@@ -493,6 +536,11 @@ include __DIR__ . '/partials/sidebar.php';
               <i class="fa fa-file-excel me-1"></i> Import Massal (.xlsx)
             </button>
           </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link small fw-semibold" data-bs-toggle="tab" data-bs-target="#tabKenaikanKelas" type="button">
+              <i class="fa fa-arrow-up-right-dots me-1 text-primary"></i> Kenaikan Kelas
+            </button>
+          </li>
         </ul>
 
         <div class="tab-content">
@@ -551,6 +599,9 @@ include __DIR__ . '/partials/sidebar.php';
                         <td><span class="badge <?php echo $m['member_type'] === 'Guru' ? 'bg-info text-dark' : 'bg-secondary'; ?>"><?php echo esc($m['member_type']); ?></span></td>
                         <td><?php echo esc($m['class_name']); ?></td>
                         <td class="text-center text-nowrap">
+                          <a href="cetak_kartu.php?member_id=<?php echo (int)$m['id']; ?>" target="_blank" class="btn btn-outline-info btn-sm py-0 px-2" title="Cetak Kartu Anggota">
+                            <i class="fa fa-id-card"></i>
+                          </a>
                           <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 btn-edit-member"
                                   data-id="<?php echo (int)$m['id']; ?>"
                                   data-nis="<?php echo esc($m['nis_nip']); ?>"
@@ -592,6 +643,27 @@ include __DIR__ . '/partials/sidebar.php';
               </div>
               <div class="text-end">
                 <button type="submit" class="btn btn-success btn-sm px-3"><i class="fa fa-upload me-1"></i> Import Excel</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="tab-pane fade" id="tabKenaikanKelas">
+            <form method="post" action="ajax_excel_handler.php" enctype="multipart/form-data" class="border rounded p-3">
+              <input type="hidden" name="action" value="import_promotion_xlsx">
+              <h6 class="fw-bold small mb-1"><i class="fa fa-file-excel text-success me-1"></i> Sinkronisasi Kenaikan / Perpindahan Kelas via Excel</h6>
+              <p class="small text-muted mb-2">
+                Cocokkan berdasarkan <strong>Nama Lengkap</strong> siswa agar langsung berpindah ke kelas barunya (termasuk jika rombel diacak ulang).
+              </p>
+              <div class="d-grid mb-2">
+                <a href="ajax_excel_handler.php?action=export_promotion_template_xlsx" class="btn btn-outline-primary btn-sm">
+                  <i class="fa fa-download me-1"></i> Download Template Kenaikan Kelas (.xlsx)
+                </a>
+              </div>
+              <div class="mb-2">
+                <input type="file" name="promotion_excel" accept=".xlsx,.xls" class="form-control form-control-sm" required>
+              </div>
+              <div class="text-end">
+                <button type="submit" class="btn btn-primary btn-sm px-3"><i class="fa fa-sync me-1"></i> Sinkronkan Kelas Baru</button>
               </div>
             </form>
           </div>
@@ -822,6 +894,75 @@ document.addEventListener('DOMContentLoaded', function () {
       confirmModal.show();
     });
   });
+  
+bookInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !bookIdEl.value && bookInput.value.trim() !== '') {
+      e.preventDefault();
+      const q = bookInput.value.trim();
+      fetch('ajax_excel_handler.php?action=search_books&q=' + encodeURIComponent(q))
+        .then(r => r.json())
+        .then(list => {
+          if (list.length === 1) {
+            const b = list[0];
+            bookIdEl.value = b.id;
+            bookInput.value = `[${b.no_induk}] ${b.title} (Stok: ${b.available_stock})`;
+            bookBox.style.display = 'none';
+            memInput.focus();
+          } else {
+            fetchBooks(q);
+          }
+        });
+    }
+  });
+
+  const isbnPhotoInput = document.getElementById('isbnPhotoInput');
+  const isbnScanStatus = document.getElementById('isbnScanStatus');
+  if (isbnPhotoInput && isbnScanStatus) {
+    isbnPhotoInput.addEventListener('change', function () {
+      const file = this.files[0];
+      if (!file) return;
+
+      isbnScanStatus.className = 'small text-primary mt-1';
+      isbnScanStatus.innerHTML = '<i class="fa fa-spinner fa-spin me-1"></i> Membaca barcode ISBN dari foto...';
+
+      const fd = new FormData();
+      fd.append('action', 'scan_isbn_photo');
+      fd.append('isbn_photo', file);
+
+      fetch('ajax_excel_handler.php', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(res => {
+          isbnPhotoInput.value = '';
+          if (!res.success) {
+            isbnScanStatus.className = 'small text-danger mt-1';
+            isbnScanStatus.textContent = res.message || 'ISBN tidak terbaca.';
+            return;
+          }
+          bookInput.value = res.isbn;
+          if (res.books && res.books.length === 1) {
+            const b = list = res.books[0];
+            bookIdEl.value = b.id;
+            bookInput.value = `[${b.no_induk}] ${b.title} (Stok: ${b.available_stock})`;
+            bookBox.style.display = 'none';
+            isbnScanStatus.className = 'small text-success mt-1';
+            isbnScanStatus.innerHTML = `<i class="fa fa-check-circle me-1"></i> ISBN <strong>${res.isbn}</strong> cocok! Silakan pilih nama peminjam.`;
+            memInput.focus();
+          } else if (res.books && res.books.length > 1) {
+            isbnScanStatus.className = 'small text-info mt-1';
+            isbnScanStatus.textContent = `ISBN ${res.isbn} ditemukan di beberapa koleksi. Pilih salah satu dari daftar.`;
+            fetchBooks(res.isbn);
+          } else {
+            isbnScanStatus.className = 'small text-warning mt-1';
+            isbnScanStatus.textContent = `ISBN ${res.isbn} terbaca, tetapi belum terdaftar di Data Arsip Buku atau stok sedang kosong.`;
+          }
+        })
+        .catch(() => {
+          isbnPhotoInput.value = '';
+          isbnScanStatus.className = 'small text-danger mt-1';
+          isbnScanStatus.textContent = 'Gagal memproses foto ISBN.';
+        });
+    });
+  }
 
   <?php if ($preselectedBook): ?>
   new bootstrap.Modal(document.getElementById('modalPinjamBaru')).show();
