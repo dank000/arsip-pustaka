@@ -27,7 +27,7 @@ include __DIR__ . '/partials/sidebar.php';
     </div>
     <div class="d-flex align-items-center gap-3">
       <a href="index.php" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3">
-        <i class="fa fa-globe me-1"></i> Lihat Portal Publik
+        <i class="fa fa-globe me-1"></i>
       </a>
       <span class="small">Halo, <strong><?php echo esc(current_user()['fullname']); ?></strong></span>
     </div>

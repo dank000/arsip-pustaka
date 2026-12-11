@@ -38,7 +38,7 @@ $isValid = ($user && password_verify($password, $user['password_hash']));
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Login - Digitalisasi Arsip Pustaka SMPN 3 Gunungsindur</title>
+  <title>Login - Perpustakaan Aksara SMPN 3 Gunungsindur</title>
   <link rel="icon" type="image/png" href="assets/img/logo.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -97,8 +97,8 @@ $isValid = ($user && password_verify($password, $user['password_hash']));
           <div class="logo-fallback"><i class="fa fa-book-open-reader"></i></div>
         <?php endif; ?>
       </div>
-      <h5 class="fw-bold mb-1">Digitalisasi Arsip Pustaka</h5>
-      <p class="text-muted small mb-0">SMP Negeri 3 Gunungsindur • Cloud Vision OCR & Levenshtein</p>
+      <h5 class="fw-bold mb-1">Perpustakaan Aksara</h5>
+      <p class="text-muted small mb-0">SMP Negeri 3 Gunungsindur</p>
     </div>
 
     <?php if ($error): ?>
@@ -114,7 +114,7 @@ $isValid = ($user && password_verify($password, $user['password_hash']));
         <label class="form-label small fw-semibold">Username</label>
         <div class="input-group">
           <span class="input-group-text"><i class="fa fa-user"></i></span>
-          <input type="text" name="username" class="form-control" placeholder="Ketik: admin / petugas / kepala" autocomplete="off" required autofocus>
+          <input type="text" name="username" class="form-control" placeholder="Masukkan username..." autocomplete="off" required autofocus>
         </div>
       </div>
       <div class="mb-3">
@@ -147,10 +147,9 @@ $isValid = ($user && password_verify($password, $user['password_hash']));
     </script>
 
     <div class="mt-4 pt-3 border-top text-center">
-      <small class="text-muted d-block mb-1">Akun Admin (Password: <code>admin123</code>):</small>
-      <span class="badge bg-light text-dark border me-1">admin</span>
-      <span class="badge bg-light text-dark border me-1">petugas</span>
-      <span class="badge bg-light text-dark border">kepala</span>
+      <a href="index.php" class="btn btn-outline-secondary btn-sm rounded-pill px-4">
+        <i class="fa fa-arrow-left me-1"></i> Kembali ke Halaman Utama
+      </a>
     </div>
   </div>
 </div>

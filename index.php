@@ -86,7 +86,7 @@ $theme = get_setting('theme', 'light');
           </a>
         <?php else: ?>
           <a href="login.php" class="btn btn-outline-primary btn-sm rounded-pill px-3">
-            <i class="fa fa-sign-in-alt me-1"></i> Login Petugas
+            <i class="fa fa-sign-in-alt me-1"></i> Login
           </a>
         <?php endif; ?>
       </div>
@@ -206,7 +206,9 @@ $theme = get_setting('theme', 'light');
                 $coverIcon     = 'fa-book-atlas';
             }
 
-            $hasImage = !empty($b['scan_image_path']) && file_exists(__DIR__ . '/' . $b['scan_image_path']);
+            $hasImage = !empty($b['scan_image_path'])
+                && str_contains($b['scan_image_path'], 'cover_')
+                && file_exists(__DIR__ . '/' . $b['scan_image_path']);
           ?>
           <div class="col-md-6 col-lg-4">
             <div class="card book-showcase-card shadow-sm h-100 p-3">

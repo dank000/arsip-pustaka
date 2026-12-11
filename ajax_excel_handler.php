@@ -489,3 +489,177 @@ if ($action === 'scan_isbn_photo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     ]);
     exit;
 }
+
+if ($action === 'match_cover_ocr' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json');
+    if (!isset($_FILES['cover_photo']) || $_FILES['cover_photo']['error'] !== UPLOAD_ERR_OK) {
+        echo json_encode(['success' => false, 'message' => 'Foto sampul buku tidak ditemukan.']);
+        exit;
+    }
+    if ($_FILES['cover_photo']['size'] > 5 * 1024 * 1024) {
+        echo json_encode(['success' => false, 'message' => 'Ukuran foto maksimal 5 MB.']);
+        exit;
+    }
+
+    $rawBytes = file_get_contents($_FILES['cover_photo']['tmp_name']);
+    $imgInfo  = @getimagesizefromstring($rawBytes);
+    $allowed  = ['image/jpeg', 'image/png', 'image/webp'];
+    if ($imgInfo === false || !in_array($imgInfo['mime'] ?? '', $allowed, true)) {
+        echo json_encode(['success' => false, 'message' => 'Format file harus JPG, PNG, atau WEBP.']);
+        exit;
+    }
+
+    $apiKey = get_setting('google_vision_api_key', '');
+    if ($apiKey === '') {
+        echo json_encode(['success' => false, 'message' => 'API Key Google Cloud Vision belum diatur di Pengaturan.']);
+        exit;
+    }
+
+    $payload = json_encode([
+        'requests' => [[
+            'image'    => ['content' => base64_encode($rawBytes)],
+            'features' => [['type' => 'TEXT_DETECTION']]
+        ]]
+    ]);
+
+    $ch = curl_init('https://vision.googleapis.com/v1/images:annotate?key=' . urlencode($apiKey));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    $isLocalEnv = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', '127.0.0.1', 'arsip-pustaka.test'], true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, !$isLocalEnv);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $isLocalEnv ? 0 : 2);
+    $resp     = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode !== 200) {
+        echo json_encode(['success' => false, 'message' => 'Gagal membaca teks sampul dari Google Cloud Vision API.']);
+        exit;
+    }
+
+    $data    = json_decode($resp, true);
+    $ocrText = trim($data['responses'][0]['fullTextAnnotation']['text'] ?? '');
+    if ($ocrText === '') {
+        echo json_encode(['success' => false, 'message' => 'Teks judul tidak terbaca pada foto sampul. Coba foto lebih jelas.']);
+        exit;
+    }
+
+    $stopWords = ['dan', 'di', 'ke', 'dari', 'yang', 'untuk', 'pada', 'dengan', 'atau', 'the', 'of', 'for'];
+    $tokenize  = function (string $str) use ($stopWords): array {
+        $clean = strtolower(preg_replace('/[^a-z0-9\s]/i', ' ', $str));
+        $parts = preg_split('/\s+/', trim($clean));
+        $out   = [];
+        foreach ($parts as $p) {
+            if (strlen($p) >= 2 && !in_array($p, $stopWords, true)) {
+                $out[] = $p;
+            }
+        }
+        return array_values(array_unique($out));
+    };
+
+    $ocrTokens = $tokenize($ocrText);
+    $ocrDigits = preg_replace('/[^0-9Xx]/', '', $ocrText);
+
+    $books  = $pdo->query("SELECT id, no_induk, title, author, isbn, category, scan_image_path FROM archives ORDER BY id DESC")->fetchAll();
+    $scored = [];
+
+    foreach ($books as $b) {
+        $titleTokens = $tokenize((string)$b['title']);
+        if (empty($titleTokens)) continue;
+
+        $isbnClean = preg_replace('/[^0-9Xx]/', '', (string)($b['isbn'] ?? ''));
+        $isbnMatch = (strlen($isbnClean) >= 10 && stripos($ocrDigits, $isbnClean) !== false);
+
+        if ($isbnMatch) {
+            $finalScore = 100.0;
+        } else {
+            $sumSim = 0.0;
+            foreach ($titleTokens as $tw) {
+                $bestWordSim = 0.0;
+                $twLen = strlen($tw);
+                foreach ($ocrTokens as $ow) {
+                    $maxLen = max($twLen, strlen($ow));
+                    if ($maxLen === 0) continue;
+                    $dist = levenshtein($tw, $ow);
+                    $sim  = 1.0 - ($dist / $maxLen);
+                    if ($sim > $bestWordSim) {
+                        $bestWordSim = $sim;
+                        if ($bestWordSim >= 1.0) break;
+                    }
+                }
+                if ($bestWordSim >= 0.65) {
+                    $sumSim += $bestWordSim;
+                }
+            }
+            $finalScore = round(($sumSim / count($titleTokens)) * 100, 1);
+        }
+
+        $scored[] = [
+            'id'        => (int)$b['id'],
+            'no_induk'  => $b['no_induk'],
+            'title'     => $b['title'],
+            'author'    => $b['author'] ?: '-',
+            'category'  => $b['category'] ?: 'Koleksi Umum',
+            'has_cover' => str_contains((string)($b['scan_image_path'] ?? ''), 'cover_'),
+            'score'     => $finalScore
+        ];
+    }
+
+    usort($scored, function ($a, $b) {
+        if ($b['score'] !== $a['score']) return $b['score'] <=> $a['score'];
+        return (int)$a['has_cover'] <=> (int)$b['has_cover'];
+    });
+
+    echo json_encode([
+        'success'         => true,
+        'ocr_text'        => mb_strimwidth(preg_replace('/\s+/', ' ', $ocrText), 0, 180, '...'),
+        'recommendations' => array_slice($scored, 0, 5)
+    ]);
+    exit;
+}
+
+if ($action === 'assign_cover_photo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json');
+    $archiveId = (int)($_POST['archive_id'] ?? 0);
+    if ($archiveId <= 0 || !isset($_FILES['cover_photo']) || $_FILES['cover_photo']['error'] !== UPLOAD_ERR_OK) {
+        echo json_encode(['success' => false, 'message' => 'Pilih buku tujuan dan foto sampul terlebih dahulu.']);
+        exit;
+    }
+    if ($_FILES['cover_photo']['size'] > 5 * 1024 * 1024) {
+        echo json_encode(['success' => false, 'message' => 'Ukuran foto maksimal 5 MB.']);
+        exit;
+    }
+
+    $rawBytes = file_get_contents($_FILES['cover_photo']['tmp_name']);
+    $imgInfo  = @getimagesizefromstring($rawBytes);
+    $allowed  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $mime     = $imgInfo['mime'] ?? '';
+    if ($imgInfo === false || !isset($allowed[$mime])) {
+        echo json_encode(['success' => false, 'message' => 'Format sampul harus JPG, PNG, atau WEBP.']);
+        exit;
+    }
+
+    $stmtBook = $pdo->prepare("SELECT id, title FROM archives WHERE id = ?");
+    $stmtBook->execute([$archiveId]);
+    $book = $stmtBook->fetch();
+    if (!$book) {
+        echo json_encode(['success' => false, 'message' => 'Data buku tidak ditemukan.']);
+        exit;
+    }
+
+    $uploadDir = __DIR__ . '/uploads/arsip_scan/';
+    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+    $newFile   = 'cover_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $allowed[$mime];
+    file_put_contents($uploadDir . $newFile, $rawBytes);
+    $coverPath = 'uploads/arsip_scan/' . $newFile;
+
+    $pdo->prepare("UPDATE archives SET scan_image_path = ? WHERE id = ?")->execute([$coverPath, $archiveId]);
+    echo json_encode([
+        'success' => true,
+        'title'   => $book['title'],
+        'path'    => $coverPath
+    ]);
+    exit;
+}

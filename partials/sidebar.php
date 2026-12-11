@@ -71,8 +71,8 @@ $roleBadge = [
   </div>
 
   <div class="p-3 border-top border-secondary border-opacity-25">
-    <button class="btn btn-outline-light btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#logoutModal">
-      <i class="fa fa-sign-out-alt me-1"></i> Keluar Sesi
+    <button class="btn btn-outline-light btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#logoutModal" title="Keluar Sesi">
+      <i class="fa fa-sign-out-alt"></i> <span class="btn-logout-text ms-1">Keluar Sesi</span>
     </button>
   </div>
 </div>
@@ -107,18 +107,68 @@ $roleBadge = [
     overflow-x: clip !important;
   }
   .main-content {
-    transition: margin-left 0.25s ease, width 0.25s ease;
+    transition: margin-left 0.28s cubic-bezier(0.4, 0, 0.2, 1), width 0.28s cubic-bezier(0.4, 0, 0.2, 1);
   }
   #appSidebar {
-    transition: transform 0.25s ease;
+    transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    overflow-x: hidden;
+  }
+  #appSidebar .list-group {
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+    scrollbar-width: thin;
+  }
+  #appSidebar .list-group-item {
+    flex-shrink: 0;
+    line-height: 1.45;
+    padding: 0.56rem 1.15rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: padding 0.28s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, color 0.2s ease;
+  }
+  #appSidebar .sidebar-header img {
+    transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1), height 0.28s cubic-bezier(0.4, 0, 0.2, 1), margin 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  body.sidebar-no-transition #appSidebar,
+  body.sidebar-no-transition .main-content,
+  body.sidebar-no-transition #appSidebar .list-group-item,
+  body.sidebar-no-transition #appSidebar .sidebar-header img {
+    transition: none !important;
   }
   @media (min-width: 992px) {
     body.sidebar-collapsed #appSidebar {
-      transform: translateX(-100%);
+      width: 74px !important;
+      transform: none !important;
     }
     body.sidebar-collapsed .main-content {
-      margin-left: 0 !important;
-      width: 100% !important;
+      margin-left: 74px !important;
+      width: calc(100% - 74px) !important;
+    }
+    body.sidebar-collapsed #appSidebar .sidebar-header {
+      justify-content: center;
+      padding: 0.75rem 0.5rem !important;
+    }
+    body.sidebar-collapsed #appSidebar .sidebar-header img {
+      margin-right: 0 !important;
+      width: 40px !important;
+      height: 40px !important;
+    }
+    body.sidebar-collapsed #appSidebar .sidebar-header > div,
+    body.sidebar-collapsed #appSidebar .text-uppercase,
+    body.sidebar-collapsed #appSidebar .btn-logout-text {
+      display: none !important;
+    }
+    body.sidebar-collapsed #appSidebar .list-group-item {
+      text-align: center;
+      padding: 0.75rem 0 !important;
+      font-size: 0 !important;
+    }
+    body.sidebar-collapsed #appSidebar .list-group-item .sidebar-icon {
+      font-size: 1.1rem;
+      margin-right: 0 !important;
+      width: auto;
     }
   }
   #sidebarToggleBtn {
@@ -140,3 +190,16 @@ $roleBadge = [
     color: #2563eb;
   }
 </style>
+
+<script>
+(function () {
+  if (window.innerWidth >= 992 && localStorage.getItem('sidebar_collapsed') === '1') {
+    document.body.classList.add('sidebar-no-transition', 'sidebar-collapsed');
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        document.body.classList.remove('sidebar-no-transition');
+      });
+    });
+  }
+})();
+</script>

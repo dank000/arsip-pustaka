@@ -81,7 +81,8 @@ document.addEventListener('DOMContentLoaded', function () {
       btn.innerHTML = '<i class="fa fa-bars-staggered"></i>';
       btn.addEventListener('click', function () {
         if (window.innerWidth >= 992) {
-          document.body.classList.toggle('sidebar-collapsed');
+          const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+          localStorage.setItem('sidebar_collapsed', isCollapsed ? '1' : '0');
         } else {
           document.body.classList.toggle('sidebar-open');
         }
