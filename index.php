@@ -47,6 +47,7 @@ $theme = get_setting('theme', 'light');
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="assets/css/style.modern.css?v=<?php echo time(); ?>">
+  <link rel="stylesheet" href="assets/css/motion.css?v=<?php echo @filemtime(__DIR__ . '/assets/css/motion.css') ?: 1; ?>">
 </head>
 <body class="app-layout <?php echo $theme === 'dark' ? 'dark' : ''; ?> d-flex flex-column min-vh-100">
 
@@ -145,11 +146,11 @@ $theme = get_setting('theme', 'light');
           <div class="p-3 rounded-4" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);">
             <div class="row text-center g-2">
               <div class="col-6 border-end border-light border-opacity-25">
-                <div class="fs-3 fw-bold text-warning"><?php echo number_format($stats['total_archives']); ?></div>
+                <div class="fs-3 fw-bold text-warning" data-roll="<?php echo (int)$stats['total_archives']; ?>"><?php echo number_format($stats['total_archives']); ?></div>
                 <div class="small text-white-50">Judul Buku</div>
               </div>
               <div class="col-6">
-                <div class="fs-3 fw-bold text-info"><?php echo number_format($stats['total_exemplar']); ?></div>
+                <div class="fs-3 fw-bold text-info" data-roll="<?php echo (int)$stats['total_exemplar']; ?>"><?php echo number_format($stats['total_exemplar']); ?></div>
                 <div class="small text-white-50">Total Eksemplar</div>
               </div>
             </div>
@@ -210,8 +211,8 @@ $theme = get_setting('theme', 'light');
                 && str_contains($b['scan_image_path'], 'cover_')
                 && file_exists(__DIR__ . '/' . $b['scan_image_path']);
           ?>
-          <div class="col-md-6 col-lg-4">
-            <div class="card book-showcase-card shadow-sm h-100 p-3">
+          <div class="col-md-6 col-lg-4" data-reveal>
+            <div class="card book-showcase-card card-interactive shadow-sm h-100 p-3">
               <div class="d-flex gap-3 h-100">
                 <!-- Gambar / Sampul Buku -->
                 <div class="book-cover-box text-white" style="background: <?php echo $coverGradient; ?>;">
@@ -431,18 +432,6 @@ $theme = get_setting('theme', 'light');
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
-  <script>
-    if (window.anime) {
-      anime({
-        targets: '.book-showcase-card',
-        translateY: [18, 0],
-        opacity: [0, 1],
-        delay: anime.stagger(45),
-        duration: 480,
-        easing: 'easeOutQuad'
-      });
-    }
-  </script>
+  <script src="assets/js/motion.js?v=<?php echo @filemtime(__DIR__ . '/assets/js/motion.js') ?: 1; ?>"></script>
 </body>
 </html>

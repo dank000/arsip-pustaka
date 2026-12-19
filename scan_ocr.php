@@ -1118,7 +1118,12 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
             return;
         }
 
-        document.getElementById('resultContainer').style.display = 'block';
+        const resultWrap = document.getElementById('resultContainer');
+        resultWrap.style.display = 'block';
+        resultWrap.classList.remove('motion-stagger-in');
+        void resultWrap.offsetWidth;
+        resultWrap.classList.add('motion-stagger-in');
+
         document.getElementById('statusBadge').style.display = 'inline-block';
         document.getElementById('selectionToolbar').style.display = 'block';
 
@@ -1126,13 +1131,28 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
         window.lastOcrBoxes = res.data.ocr_boxes || [];
         renderOcrOverlay(res.data.ocr_boxes || []);
 
-        // 2. Set Teks & Metrics
+        // 2. Set Teks & Metrics (dengan Rolling Numbers)
         document.getElementById('rawText').value = res.data.raw_text;
         document.getElementById('correctedText').value = res.data.corrected_text;
-        document.getElementById('metricTime').textContent = res.data.metrics.processing_time_ms + ' ms';
-        document.getElementById('metricWords').textContent = res.data.metrics.corrected_words_count + ' / ' + res.data.metrics.total_words;
-        document.getElementById('metricDistance').textContent = res.data.metrics.avg_distance;
-        document.getElementById('metricSimilarity').textContent = res.data.metrics.avg_similarity + '%';
+
+        const mTime = document.getElementById('metricTime');
+        const mWords = document.getElementById('metricWords');
+        const mDist = document.getElementById('metricDistance');
+        const mSim = document.getElementById('metricSimilarity');
+
+        if (window.AksaraMotion) {
+            const distVal = Number(res.data.metrics.avg_distance || 0);
+            const distDec = String(res.data.metrics.avg_distance).includes('.') ? 2 : 0;
+            window.AksaraMotion.rollNumber(mTime, res.data.metrics.processing_time_ms, { decimals: 0, suffix: ' ms', locale: false, duration: 450 });
+            window.AksaraMotion.rollNumber(mWords, res.data.metrics.corrected_words_count, { decimals: 0, suffix: ' / ' + res.data.metrics.total_words, locale: false, duration: 450 });
+            window.AksaraMotion.rollNumber(mDist, distVal, { decimals: distDec, locale: false, duration: 450 });
+            window.AksaraMotion.rollNumber(mSim, res.data.metrics.avg_similarity, { decimals: 2, suffix: '%', locale: false, duration: 600 });
+        } else {
+            mTime.textContent = res.data.metrics.processing_time_ms + ' ms';
+            mWords.textContent = res.data.metrics.corrected_words_count + ' / ' + res.data.metrics.total_words;
+            mDist.textContent = res.data.metrics.avg_distance;
+            mSim.textContent = res.data.metrics.avg_similarity + '%';
+        }
 
         // 3. Tabel Matriks (aman dari karakter khusus)
         const tbody = document.getElementById('matrixTableBody');

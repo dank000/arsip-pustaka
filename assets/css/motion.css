@@ -1,0 +1,142 @@
+/* assets/css/motion.css - Animasi Interaktif Ringan (GPU-Only, Bootstrap 5.3 Light/Dark Safe) */
+
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-pop: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --motion-fast: 160ms;
+  --motion-base: 260ms;
+}
+
+/* 1. Cross-Document View Transition (Pindah halaman sidebar lebih mulus di Chrome/Edge) */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: ease-out;
+}
+
+/* 2. Stagger & Reveal Masuk (Berakhir di transform:none agar sticky/fixed tidak terganggu) */
+@keyframes aksaraFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.motion-stagger-in {
+  animation: aksaraFadeUp 340ms var(--ease-spring) backwards;
+  animation-delay: var(--stagger-delay, 0ms);
+}
+
+/* Scroll Reveal (untuk kartu katalog di halaman panjang) */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 320ms var(--ease-spring),
+    transform 320ms var(--ease-spring);
+  will-change: opacity, transform;
+}
+[data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+/* 3. Spring Halus pada Modal Bootstrap & Dropdown */
+.modal.fade .modal-dialog {
+  transform: translateY(14px) scale(0.975);
+  transition:
+    transform var(--motion-base) var(--ease-spring),
+    opacity 200ms ease;
+}
+.modal.show .modal-dialog {
+  transform: none;
+}
+
+.dropdown-menu.show {
+  animation: aksaraFadeUp 180ms var(--ease-spring) backwards;
+}
+
+/* 4. Tactile Press (Tombol terasa empuk saat ditekan) & Micro-Morph Input */
+.btn {
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    box-shadow var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.form-control,
+.form-select {
+  transition:
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+
+/* 5. Hover Lift Halus untuk Kartu Interaktif (opsional via class .card-interactive) */
+.card-interactive {
+  transition:
+    transform 220ms var(--ease-spring),
+    box-shadow 220ms ease;
+}
+.card-interactive:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0.5rem 1.25rem rgba(15, 23, 42, 0.1) !important;
+}
+
+/* 6. Exit Animation (Menghapus baris / menutup pop-up dengan halus) */
+.motion-exit {
+  opacity: 0 !important;
+  transform: scale(0.96) !important;
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease !important;
+  pointer-events: none;
+}
+
+/* 7. Shimmer Loading Halus */
+@keyframes aksaraShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.motion-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.12) 25%,
+    rgba(148, 163, 184, 0.24) 50%,
+    rgba(148, 163, 184, 0.12) 75%
+  );
+  background-size: 200% 100%;
+  animation: aksaraShimmer 1.3s infinite linear;
+}
+
+/* 8. Aksesibilitas: Reduced Motion (Wajib) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -98,19 +98,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  // Animasi Stagger Card & Tabel ala motion.dev / anime.js
-  if (window.anime) {
-    anime({
-      targets: '.card, .europeana-hero',
-      translateY: [14, 0],
-      opacity: [0, 1],
-      delay: anime.stagger(55, { start: 40 }),
-      duration: 520,
-      easing: 'easeOutCubic'
-    });
-  }
-});
+  });
 </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+<script src="assets/js/motion.js?v=<?php echo @filemtime(__DIR__ . '/../assets/js/motion.js') ?: 1; ?>"></script>
 </body>
 </html>

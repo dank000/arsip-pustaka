@@ -15,5 +15,6 @@ $theme = get_setting('theme', 'light');
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- Parameter time() memaksa browser memuat ulang CSS secara instan -->
   <link rel="stylesheet" href="assets/css/style.modern.css?v=<?php echo time(); ?>">
+  <link rel="stylesheet" href="assets/css/motion.css?v=<?php echo @filemtime(__DIR__ . '/../assets/css/motion.css') ?: 1; ?>">
 </head>
 <body class="app-layout <?php echo $theme === 'dark' ? 'dark' : ''; ?>">

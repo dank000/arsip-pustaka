@@ -68,10 +68,10 @@ include __DIR__ . '/partials/sidebar.php';
     <!-- 4 Kartu Statistik Utama -->
     <div class="row g-3 mb-4">
       <div class="col-md-3">
-        <div class="card shadow-sm p-3">
+        <div class="card card-interactive shadow-sm p-3">
           <i class="fa fa-book card-stat-icon text-info"></i>
           <h6 class="text-muted small mb-1">Total Arsip Buku Induk</h6>
-          <h3 class="fw-bold mb-0"><?php echo number_format($stats['total_archives']); ?></h3>
+          <h3 class="fw-bold mb-0" data-roll="<?php echo (int)$stats['total_archives']; ?>"><?php echo number_format($stats['total_archives']); ?></h3>
           <small class="text-success">
             <i class="fa fa-layer-group me-1"></i> <?php echo number_format($stats['total_exemplar']); ?> eks
             (<?php echo number_format($stats['active_loans'] ?? 0); ?> dipinjam)
@@ -79,26 +79,26 @@ include __DIR__ . '/partials/sidebar.php';
         </div>
       </div>
       <div class="col-md-3">
-        <div class="card shadow-sm p-3">
+        <div class="card card-interactive shadow-sm p-3">
           <i class="fa fa-file-image card-stat-icon text-warning"></i>
           <h6 class="text-muted small mb-1">Arsip Hasil Scan OCR</h6>
-          <h3 class="fw-bold mb-0"><?php echo number_format($stats['digitized_scan']); ?></h3>
+          <h3 class="fw-bold mb-0" data-roll="<?php echo (int)$stats['digitized_scan']; ?>"><?php echo number_format($stats['digitized_scan']); ?></h3>
           <small class="text-muted">Dari <?php echo number_format($stats['total_archives']); ?> koleksi terdaftar</small>
         </div>
       </div>
       <div class="col-md-3">
-        <div class="card shadow-sm p-3">
+        <div class="card card-interactive shadow-sm p-3">
           <i class="fa fa-spell-check card-stat-icon text-primary"></i>
           <h6 class="text-muted small mb-1">Kosakata Kamus Master</h6>
-          <h3 class="fw-bold mb-0"><?php echo number_format($stats['total_dict']); ?></h3>
+          <h3 class="fw-bold mb-0" data-roll="<?php echo (int)$stats['total_dict']; ?>"><?php echo number_format($stats['total_dict']); ?></h3>
           <small class="text-muted">Basis pencocokan Levenshtein</small>
         </div>
       </div>
       <div class="col-md-3">
-        <div class="card shadow-sm p-3">
+        <div class="card card-interactive shadow-sm p-3">
           <i class="fa fa-chart-line card-stat-icon text-success"></i>
           <h6 class="text-muted small mb-1">Rata-rata Similarity OCR</h6>
-          <h3 class="fw-bold mb-0"><?php echo number_format((float)$stats['avg_accuracy'], 2); ?>%</h3>
+          <h3 class="fw-bold mb-0" data-roll="<?php echo (float)$stats['avg_accuracy']; ?>" data-roll-decimals="2" data-roll-suffix="%"><?php echo number_format((float)$stats['avg_accuracy'], 2); ?>%</h3>
           <small class="text-muted">Dari <?php echo number_format($stats['total_logs']); ?> riwayat uji OCR</small>
         </div>
       </div>

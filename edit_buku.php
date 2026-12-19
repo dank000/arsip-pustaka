@@ -319,15 +319,30 @@ document.addEventListener('DOMContentLoaded', function () {
         const src = previewImg?.getAttribute('src');
         if (!src || !lightboxEl) return;
         lightboxImg.src = src;
-        lightboxEl.classList.remove('d-none');
+        lightboxEl.classList.remove('d-none', 'motion-exit');
         lightboxEl.classList.add('d-flex');
+        const box = lightboxEl.firstElementChild;
+        if (box) {
+            box.classList.remove('motion-stagger-in');
+            void box.offsetWidth;
+            box.classList.add('motion-stagger-in');
+        }
     }
 
     function closeEditLightbox() {
-        if (!lightboxEl) return;
-        lightboxEl.classList.add('d-none');
-        lightboxEl.classList.remove('d-flex');
-        lightboxImg.src = '';
+        if (!lightboxEl || lightboxEl.classList.contains('d-none')) return;
+        if (window.AksaraMotion && !window.AksaraMotion.prefersReduced) {
+            lightboxEl.classList.add('motion-exit');
+            setTimeout(() => {
+                lightboxEl.classList.add('d-none');
+                lightboxEl.classList.remove('d-flex', 'motion-exit');
+                lightboxImg.src = '';
+            }, 180);
+        } else {
+            lightboxEl.classList.add('d-none');
+            lightboxEl.classList.remove('d-flex');
+            lightboxImg.src = '';
+        }
     }
 
     previewImg?.addEventListener('click', openEditLightbox);

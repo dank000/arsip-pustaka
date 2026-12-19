@@ -1098,9 +1098,14 @@ document.addEventListener('DOMContentLoaded', function () {
             openCoverLightbox(item.cover_path, titleNow);
         });
         tr.querySelector('.bc-del').addEventListener('click', () => {
-            tr.remove();
-            updateBatchCoverState();
+            if (window.AksaraMotion) {
+                window.AksaraMotion.exitAndRemove(tr, updateBatchCoverState);
+            } else {
+                tr.remove();
+                updateBatchCoverState();
+            }
         });
+        tr.classList.add('motion-stagger-in');
         tbody.appendChild(tr);
         updateBatchCoverState();
     }
@@ -1114,15 +1119,30 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!lightboxEl || !src) return;
         lightboxImg.src = src;
         lightboxTitle.textContent = title || 'Pratinjau Sampul';
-        lightboxEl.classList.remove('d-none');
+        lightboxEl.classList.remove('d-none', 'motion-exit');
         lightboxEl.classList.add('d-flex');
+        const box = lightboxEl.firstElementChild;
+        if (box) {
+            box.classList.remove('motion-stagger-in');
+            void box.offsetWidth;
+            box.classList.add('motion-stagger-in');
+        }
     }
 
     function closeCoverLightbox() {
-        if (!lightboxEl) return;
-        lightboxEl.classList.add('d-none');
-        lightboxEl.classList.remove('d-flex');
-        lightboxImg.src = '';
+        if (!lightboxEl || lightboxEl.classList.contains('d-none')) return;
+        if (window.AksaraMotion && !window.AksaraMotion.prefersReduced) {
+            lightboxEl.classList.add('motion-exit');
+            setTimeout(() => {
+                lightboxEl.classList.add('d-none');
+                lightboxEl.classList.remove('d-flex', 'motion-exit');
+                lightboxImg.src = '';
+            }, 180);
+        } else {
+            lightboxEl.classList.add('d-none');
+            lightboxEl.classList.remove('d-flex');
+            lightboxImg.src = '';
+        }
     }
 
     document.querySelectorAll('.arsip-zoomable-img').forEach(img => {
