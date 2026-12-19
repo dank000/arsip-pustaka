@@ -125,7 +125,10 @@ $uploadDir = __DIR__ . '/uploads/arsip_scan/';
 if (!is_dir($uploadDir)) {
     mkdir($uploadDir, 0755, true);
 }
-$fileName = 'scan_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $fileExt;
+$origTag = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_POST['orig_file_tag'] ?? ''));
+$origTag = substr($origTag, 0, 55);
+$filePrefix = $origTag !== '' ? ('scan_' . $origTag . '_') : 'scan_';
+$fileName = $filePrefix . time() . '_' . bin2hex(random_bytes(3)) . '.' . $fileExt;
 $relImagePath = 'uploads/arsip_scan/' . $fileName;
 file_put_contents($uploadDir . $fileName, $rawImageBytes);
 

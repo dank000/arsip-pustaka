@@ -1,0 +1,5 @@
+config/vision_config.php
+config/database.php
+vendor/
+uploads/arsip_scan/*
+!uploads/arsip_scan/.gitkeep
