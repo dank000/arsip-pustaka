@@ -69,9 +69,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['bulk_delete_buku'])) 
     exit;
 }
 
-$incompleteCond = "(COALESCE(TRIM(author), '') IN ('', '-') OR COALESCE(TRIM(publisher), '') IN ('', '-') OR COALESCE(TRIM(isbn), '') IN ('', '-') OR COALESCE(TRIM(dewey_no), '') IN ('', '000') OR COALESCE(scan_image_path, '') NOT LIKE '%cover_%')";
-$incompleteCount = 0;
 $canSeeReminder = in_array(current_user()['role'] ?? '', ['admin', 'petugas'], true);
+
+$rawCompleted = get_setting('completed_archive_ids', '[]');
+$completedIds = json_decode($rawCompleted, true);
+if (!is_array($completedIds)) $completedIds = [];
+$completedIds = array_values(array_unique(array_filter(array_map('intval', $completedIds), fn($v) => $v > 0)));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_mark_complete']) && $canSeeReminder) {
+    $targetId = (int)($_POST['archive_id'] ?? 0);
+    if ($targetId > 0) {
+        if (in_array($targetId, $completedIds, true)) {
+            $completedIds = array_values(array_diff($completedIds, [$targetId]));
+            $msgFlag = 'unmarked_complete';
+        } else {
+            $completedIds[] = $targetId;
+            $completedIds = array_values(array_unique($completedIds));
+            $msgFlag = 'marked_complete';
+        }
+        $stmtSet = $pdo->prepare("INSERT INTO settings (k, v, updated_at) VALUES ('completed_archive_ids', ?, NOW()) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = NOW()");
+        $stmtSet->execute([json_encode($completedIds)]);
+        $redir = !empty($_POST['return_incomplete']) ? 'arsip_buku.php?incomplete=1&msg=' . $msgFlag : 'arsip_buku.php?msg=' . $msgFlag;
+        header("Location: $redir");
+        exit;
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['bulk_mark_complete']) && $canSeeReminder) {
+    $ids = array_values(array_filter(array_map('intval', $_POST['selected_ids'] ?? []), fn($v) => $v > 0));
+    if (!empty($ids)) {
+        $completedIds = array_values(array_unique(array_merge($completedIds, $ids)));
+        $stmtSet = $pdo->prepare("INSERT INTO settings (k, v, updated_at) VALUES ('completed_archive_ids', ?, NOW()) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = NOW()");
+        $stmtSet->execute([json_encode($completedIds)]);
+        $redir = !empty($_POST['return_incomplete'])
+            ? 'arsip_buku.php?incomplete=1&msg=bulk_marked_complete&count=' . count($ids)
+            : 'arsip_buku.php?msg=bulk_marked_complete&count=' . count($ids);
+        header("Location: $redir");
+        exit;
+    }
+    header("Location: arsip_buku.php" . (!empty($_POST['return_incomplete']) ? '?incomplete=1' : ''));
+    exit;
+}
+
+$baseIncompleteCond = "(COALESCE(TRIM(author), '') IN ('', '-') OR COALESCE(TRIM(publisher), '') IN ('', '-') OR COALESCE(TRIM(isbn), '') IN ('', '-') OR COALESCE(TRIM(dewey_no), '') IN ('', '000') OR COALESCE(scan_image_path, '') NOT LIKE '%cover_%')";
+$incompleteCond = !empty($completedIds)
+    ? "($baseIncompleteCond AND id NOT IN (" . implode(',', $completedIds) . "))"
+    : $baseIncompleteCond;
+$incompleteCount = 0;
 if ($canSeeReminder) {
     $incompleteCount = (int)$pdo->query("SELECT COUNT(*) FROM archives WHERE $incompleteCond")->fetchColumn();
 }
@@ -114,6 +158,11 @@ require_once 'partials/sidebar.php';
             <button type="button" id="btnOpenBulkDelete" class="btn btn-sm btn-danger rounded-pill px-3 d-none" data-bs-toggle="modal" data-bs-target="#bulkDeleteModal">
                 <i class="fa fa-trash-can me-1"></i> Hapus Terpilih (<span id="selectedBookCount">0</span>)
             </button>
+            <?php if ($canSeeReminder): ?>
+            <button type="button" id="btnOpenBulkComplete" class="btn btn-sm btn-success rounded-pill px-3 d-none" data-bs-toggle="modal" data-bs-target="#bulkCompleteModal">
+                <i class="fa fa-check-double me-1"></i> Tandai Lengkap (<span id="selectedCompleteCount">0</span>)
+            </button>
+            <?php endif; ?>
             <a href="ajax_excel_handler.php?action=export_books_xlsx" class="btn btn-sm btn-outline-success rounded-pill px-3" title="Download Data & Template Excel">
                 <i class="fa fa-file-excel me-1"></i> Download Excel
             </a>
@@ -125,6 +174,9 @@ require_once 'partials/sidebar.php';
             </a>
             <button type="button" class="btn btn-sm btn-info text-white rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalAutoCover">
                 <i class="fa fa-wand-magic-sparkles me-1"></i> Auto-Sampul OCR
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalBatchCoverInput">
+                <i class="fa fa-images me-1"></i> Input Batch Sampul
             </button>
             <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalTambahManual">
                 <i class="fa fa-plus-circle me-1"></i> Input Manual
@@ -140,6 +192,11 @@ require_once 'partials/sidebar.php';
         <?php elseif (isset($_GET['msg']) && $_GET['msg'] === 'imported'): ?>
             <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
                 <i class="fa fa-check-circle me-1"></i> Berhasil mengimpor / memperbarui <strong><?= (int)($_GET['count'] ?? 0); ?></strong> koleksi buku dari file Excel (.xlsx)!
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (isset($_GET['msg']) && $_GET['msg'] === 'batch_cover_saved'): ?>
+            <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                <i class="fa fa-check-circle me-1"></i> Berhasil menambahkan <strong><?= (int)($_GET['count'] ?? 0); ?></strong> buku beserta sampulnya dari hasil scan sampul!
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
@@ -175,6 +232,21 @@ require_once 'partials/sidebar.php';
         <?php if (isset($_GET['msg']) && $_GET['msg'] === 'bulk_deleted'): ?>
             <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
                 <i class="fa fa-check-circle me-1"></i> Berhasil menghapus <strong><?= (int)($_GET['count'] ?? 0); ?></strong> buku terpilih secara permanen.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (isset($_GET['msg']) && $_GET['msg'] === 'marked_complete'): ?>
+            <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                <i class="fa fa-check-circle me-1"></i> Buku berhasil ditandai sebagai <strong>Lengkap (Final)</strong> dan tidak lagi muncul di pengingat.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (isset($_GET['msg']) && $_GET['msg'] === 'unmarked_complete'): ?>
+            <div class="alert alert-info alert-dismissible fade show shadow-sm" role="alert">
+                <i class="fa fa-rotate-left me-1"></i> Tanda <strong>Lengkap (Final)</strong> dibatalkan; status kelengkapan kembali dicek otomatis.
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php elseif (isset($_GET['msg']) && $_GET['msg'] === 'bulk_marked_complete'): ?>
+            <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                <i class="fa fa-check-double me-1"></i> Berhasil menandai <strong><?= (int)($_GET['count'] ?? 0); ?></strong> buku terpilih sebagai <strong>Lengkap (Final)</strong>.
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         <?php endif; ?>
@@ -234,13 +306,17 @@ require_once 'partials/sidebar.php';
                             foreach($result as $row): 
                         ?>
                         <?php
-                            $isBookIncomplete = (
-                                in_array(trim((string)$row['author']), ['', '-'], true) ||
-                                in_array(trim((string)$row['publisher']), ['', '-'], true) ||
-                                in_array(trim((string)$row['isbn']), ['', '-'], true) ||
-                                in_array(trim((string)$row['dewey_no']), ['', '000'], true) ||
-                                !str_contains((string)($row['scan_image_path'] ?? ''), 'cover_')
-                            );
+                            $missingFields = [];
+                            if (in_array(trim((string)$row['author']), ['', '-'], true)) $missingFields[] = 'Pengarang';
+                            if (in_array(trim((string)$row['publisher']), ['', '-'], true)) $missingFields[] = 'Penerbit';
+                            if (in_array(trim((string)$row['isbn']), ['', '-'], true)) $missingFields[] = 'ISBN';
+                            if (in_array(trim((string)$row['dewey_no']), ['', '000'], true)) $missingFields[] = 'DDC';
+                            if (!str_contains((string)($row['scan_image_path'] ?? ''), 'cover_')) $missingFields[] = 'Sampul';
+                            $isMarkedComplete = in_array((int)$row['id'], $completedIds, true);
+                            $isBookIncomplete = !empty($missingFields) && !$isMarkedComplete;
+                            $missingShort = count($missingFields) <= 2
+                                ? implode(', ', $missingFields)
+                                : implode(', ', array_slice($missingFields, 0, 2)) . ' +' . (count($missingFields) - 2);
                         ?>
                         <tr>
                             <td class="text-center">
@@ -263,7 +339,13 @@ require_once 'partials/sidebar.php';
                                     <span class="badge bg-info text-dark small"><i class="fa fa-microchip me-1"></i>Hasil OCR (<?= htmlspecialchars((string)($row['avg_similarity'] ?? 100)); ?>%)</span>
                                 <?php endif; ?>
                                 <?php if ($canSeeReminder && $isBookIncomplete): ?>
-                                    <span class="badge bg-warning text-dark small"><i class="fa fa-exclamation-circle me-1"></i>Belum Lengkap</span>
+                                    <button type="button" class="badge bg-warning text-dark border-0 small" data-bs-toggle="modal" data-bs-target="#detailBukuModal<?= (int)$row['id']; ?>" title="Belum terisi: <?= htmlspecialchars(implode(', ', $missingFields)); ?> (Klik untuk melihat detail atau tandai selesai)">
+                                        <i class="fa fa-exclamation-circle me-1"></i>Kurang: <?= htmlspecialchars($missingShort); ?>
+                                    </button>
+                                <?php elseif ($canSeeReminder && $isMarkedComplete): ?>
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 small" title="Data ditandai sudah final apa adanya">
+                                        <i class="fa fa-check-circle me-1"></i>Final
+                                    </span>
                                 <?php endif; ?>
                             </td>
                             <td><?= htmlspecialchars($row['author']); ?></td>
@@ -283,11 +365,9 @@ require_once 'partials/sidebar.php';
                                         <i class="fa fa-hand-holding-hand"></i>
                                     </a>
                                     <?php endif; ?>
-                                    <?php if (!empty($row['scan_image_path']) || !empty($row['ocr_raw_text'])): ?>
-                                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#ocrProofModal<?= $row['id']; ?>" title="Lihat Bukti Scan OCR">
+                                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#detailBukuModal<?= (int)$row['id']; ?>" title="Lihat Detail Buku">
                                         <i class="fa fa-eye"></i>
                                     </button>
-                                    <?php endif; ?>
                                     <a href="cetak_label.php?id=<?= $row['id']; ?>" target="_blank" class="btn btn-outline-info" title="Cetak Label">
                                         <i class="fa fa-print"></i>
                                     </a>
@@ -452,60 +532,147 @@ require_once 'partials/sidebar.php';
     <?php endforeach; ?>
 <?php endif; ?>
 
-<!-- Modal Bukti Citra Fisik & Hasil OCR -->
+<!-- Modal Detail Buku (Tampilan Rapi & Standar) -->
 <?php if (count($result) > 0): ?>
     <?php foreach($result as $row): ?>
-    <?php if (!empty($row['scan_image_path']) || !empty($row['ocr_raw_text'])): ?>
-    <div class="modal fade" id="ocrProofModal<?= $row['id']; ?>" tabindex="-1" aria-hidden="true">
+    <?php
+        $dMissing = [];
+        if (in_array(trim((string)$row['author']), ['', '-'], true)) $dMissing[] = 'Pengarang';
+        if (in_array(trim((string)$row['publisher']), ['', '-'], true)) $dMissing[] = 'Penerbit';
+        if (in_array(trim((string)$row['isbn']), ['', '-'], true)) $dMissing[] = 'ISBN';
+        if (in_array(trim((string)$row['dewey_no']), ['', '000'], true)) $dMissing[] = 'DDC';
+        if (!str_contains((string)($row['scan_image_path'] ?? ''), 'cover_')) $dMissing[] = 'Sampul';
+        $dMarked   = in_array((int)$row['id'], $completedIds, true);
+        $hasImgFile = !empty($row['scan_image_path']) && file_exists(__DIR__ . '/' . $row['scan_image_path']);
+        $isCoverImg = str_contains((string)($row['scan_image_path'] ?? ''), 'cover_');
+    ?>
+    <div class="modal fade" id="detailBukuModal<?= (int)$row['id']; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
                     <h6 class="modal-title fw-bold">
-                        <i class="fa fa-file-shield text-primary me-2"></i> Jejak Digitalisasi Arsip: <?= htmlspecialchars($row['title']); ?>
+                        <i class="fa fa-book-open text-primary me-2"></i> Detail Koleksi Buku
                     </h6>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="row g-3">
-                        <div class="col-md-5 text-center">
-                            <div class="border rounded p-2 bg-light">
-                                <?php if (!empty($row['scan_image_path']) && file_exists(__DIR__ . '/' . $row['scan_image_path'])): ?>
-                                    <img src="<?= htmlspecialchars($row['scan_image_path']); ?>" alt="Scan Buku Induk" class="img-fluid rounded" style="max-height:260px;">
+                    <div class="row g-3 align-items-start">
+                        <div class="col-md-4 text-center">
+                            <div class="border rounded p-2 bg-body-tertiary d-flex align-items-center justify-content-center" style="min-height: 210px;">
+                                <?php if ($hasImgFile): ?>
+                                    <img src="<?= htmlspecialchars($row['scan_image_path']); ?>"
+                                         alt="<?= htmlspecialchars($row['title']); ?>"
+                                         class="img-fluid rounded arsip-zoomable-img"
+                                         data-title="<?= htmlspecialchars($row['title']); ?>"
+                                         title="Klik untuk perbesar gambar"
+                                         style="max-height: 240px; object-fit: contain; cursor: zoom-in;">
                                 <?php else: ?>
-                                    <div class="py-5 text-muted small">Citra fisik tersimpan di log pengujian</div>
+                                    <div class="py-4 text-muted small">
+                                        <i class="fa fa-book fa-3x mb-2 d-block opacity-25"></i>
+                                        Belum ada gambar sampul
+                                    </div>
                                 <?php endif; ?>
                             </div>
-                            <span class="badge bg-success mt-2">Similarity Levenshtein: <?= htmlspecialchars((string)($row['avg_similarity'] ?? 100)); ?>%</span>
+                            <?php if ($hasImgFile): ?>
+                            <div class="small text-muted mt-1">
+                                <?= $isCoverImg ? 'Sampul Buku' : 'Foto Arsip Scan'; ?>
+                            </div>
+                            <?php endif; ?>
                         </div>
-                        <div class="col-md-7">
-                            <div class="mb-2">
-                                <label class="small fw-bold text-danger">Teks Mentah Hasil Ekstraksi OCR:</label>
-                                <pre class="p-2 border rounded small mb-0" style="white-space:pre-wrap;"><?= htmlspecialchars($row['ocr_raw_text'] ?: '-'); ?></pre>
+
+                        <div class="col-md-8">
+                            <h5 class="fw-bold mb-1"><?= htmlspecialchars($row['title']); ?></h5>
+                            <div class="mb-3 d-flex flex-wrap gap-1">
+                                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25">
+                                    <?= htmlspecialchars($row['category'] ?: 'Koleksi Umum'); ?>
+                                </span>
+                                <span class="badge <?= (int)$row['available_stock'] > 0 ? 'bg-success' : 'bg-secondary'; ?>">
+                                    Stok: <?= (int)$row['available_stock']; ?> / <?= (int)$row['total_count']; ?> Eks
+                                </span>
+                                <?php if (!empty($row['condition_status'])): ?>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary border">
+                                        <?= htmlspecialchars($row['condition_status']); ?>
+                                    </span>
+                                <?php endif; ?>
                             </div>
-                            <div>
-                                <label class="small fw-bold text-success">Teks Setelah Koreksi Levenshtein Distance:</label>
-                                <pre class="p-2 border rounded small mb-0" style="white-space:pre-wrap;"><?= htmlspecialchars($row['ocr_corrected_text'] ?: '-'); ?></pre>
-                            </div>
-                        </div>
-                        <div class="col-12">
-                        <label class="form-label small fw-semibold">Gambar Sampul Buku (Opsional)</label>
-                        <div class="d-flex align-items-center gap-3 p-2 border rounded">
-                            <img id="manualCoverPreview" src="" alt="Preview Sampul" class="rounded border d-none" style="height: 76px; width: 58px; object-fit: cover;">
-                            <div id="manualCoverPlaceholder" class="rounded border bg-light d-flex align-items-center justify-content-center text-muted small" style="height: 76px; width: 58px; flex-shrink: 0;">
-                                <i class="fa fa-image"></i>
-                            </div>
-                            <div class="flex-grow-1">
-                                <input type="file" name="cover_image" id="manualCoverInput" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
-                                <div class="form-text small">Format JPG, PNG, atau WEBP (maks. 5 MB).</div>
-                            </div>
+
+                            <table class="table table-sm table-borderless small mb-2">
+                                <tbody>
+                                    <tr>
+                                        <td class="text-muted" style="width: 34%;">No. Induk / Kode</td>
+                                        <td class="fw-semibold"><?= htmlspecialchars($row['no_induk']); ?> <span class="text-muted fw-normal">(<code><?= htmlspecialchars($row['archive_code']); ?></code>)</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-muted">Pengarang</td>
+                                        <td><?= htmlspecialchars($row['author'] ?: '-'); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-muted">Penerbit</td>
+                                        <td><?= htmlspecialchars($row['publisher'] ?: '-'); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-muted">Tahun / Kota Terbit</td>
+                                        <td>
+                                            <?= htmlspecialchars($row['publish_year'] ?: '-'); ?>
+                                            <?= !empty($row['publish_location']) ? ' • ' . htmlspecialchars($row['publish_location']) : ''; ?>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-muted">ISBN / ISSN</td>
+                                        <td><?= htmlspecialchars($row['isbn'] ?: '-'); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-muted">Klasifikasi DDC</td>
+                                        <td><?= htmlspecialchars($row['dewey_no'] ?: '-'); ?><?= !empty($row['call_number']) ? ' • No. Panggil: <code>' . htmlspecialchars($row['call_number']) . '</code>' : ''; ?></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <?php if ($canSeeReminder && !empty($dMissing)): ?>
+                                <?php if (!$dMarked): ?>
+                                    <div class="border border-warning rounded p-2 bg-warning bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                                        <div class="small">
+                                            <i class="fa fa-exclamation-circle text-warning me-1"></i>
+                                            <strong>Belum terisi:</strong> <?= htmlspecialchars(implode(', ', $dMissing)); ?>
+                                        </div>
+                                        <form method="POST" class="m-0">
+                                            <input type="hidden" name="toggle_mark_complete" value="1">
+                                            <input type="hidden" name="archive_id" value="<?= (int)$row['id']; ?>">
+                                            <?php if ($onlyIncomp): ?><input type="hidden" name="return_incomplete" value="1"><?php endif; ?>
+                                            <button type="submit" class="btn btn-sm btn-success py-0 px-2" title="Tandai data ini sudah final apa adanya agar tidak muncul di pengingat">
+                                                <i class="fa fa-check me-1"></i> Tandai Sudah Lengkap
+                                            </button>
+                                        </form>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="border border-success rounded p-2 bg-success bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                                        <div class="small text-success">
+                                            <i class="fa fa-check-circle me-1"></i>
+                                            Ditandai <strong>Lengkap (Final)</strong> apa adanya.
+                                        </div>
+                                        <form method="POST" class="m-0">
+                                            <input type="hidden" name="toggle_mark_complete" value="1">
+                                            <input type="hidden" name="archive_id" value="<?= (int)$row['id']; ?>">
+                                            <?php if ($onlyIncomp): ?><input type="hidden" name="return_incomplete" value="1"><?php endif; ?>
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2">
+                                                <i class="fa fa-rotate-left me-1"></i> Batalkan Tanda
+                                            </button>
+                                        </form>
+                                    </div>
+                                <?php endif; ?>
+                            <?php endif; ?>
                         </div>
                     </div>
-                    </div>
+                </div>
+                <div class="modal-footer">
+                    <a href="edit_buku.php?id=<?= (int)$row['id']; ?>" class="btn btn-warning btn-sm px-3">
+                        <i class="fa fa-pen me-1"></i> Edit Buku
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Tutup</button>
                 </div>
             </div>
         </div>
     </div>
-    <?php endif; ?>
     <?php endforeach; ?>
 <?php endif; ?>
 
@@ -721,6 +888,400 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
+<!-- Modal Input Batch Buku dari Foto Sampul (Literasi / Pengayaan) -->
+<div class="modal fade" id="modalBatchCoverInput" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">
+                    <i class="fa fa-images text-info me-2"></i> Input Batch Buku dari Foto Sampul (OCR + Levenshtein)
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="batchCoverAlert" class="alert py-2 small d-none mb-3"></div>
+
+                <!-- Area Upload & Ketentuan Default Bersama -->
+                <div class="row g-2 align-items-end p-2 border rounded bg-body-tertiary mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold mb-1">Pilih Foto Sampul (Bisa Banyak Sekaligus)</label>
+                        <input type="file" id="batchCoverFiles" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" multiple>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold mb-0">Kategori Default</label>
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#batchCategoryGuide" role="button" aria-expanded="false" title="Lihat panduan perbedaan kategori buku">
+                                <i class="fa fa-circle-question"></i> Panduan
+                            </a>
+                        </div>
+                        <select id="batchCoverDefaultCat" class="form-select form-select-sm">
+                            <?php foreach (get_book_categories() as $catOpt): ?>
+                                <option value="<?= esc($catOpt); ?>" <?= $catOpt === 'Koleksi Umum' ? 'selected' : ''; ?>><?= esc($catOpt); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label small fw-semibold mb-1">Tahun Default</label>
+                        <input type="text" id="batchCoverDefaultYear" class="form-control form-control-sm" value="<?= date('Y'); ?>">
+                    </div>
+                    <div class="col-md-1 col-6">
+                        <label class="form-label small fw-semibold mb-1">Eks</label>
+                        <input type="number" id="batchCoverDefaultStok" class="form-control form-control-sm" value="1" min="1">
+                    </div>
+                    <div class="col-md-2 d-grid">
+                        <button type="button" id="btnApplyCoverDefaults" class="btn btn-outline-primary btn-sm" title="Terapkan Kategori, Tahun, & Jumlah Eksemplar ke seluruh baris di tabel">
+                            <i class="fa fa-check-double me-1"></i> Terapkan Semua
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Panduan Ringkas Kategori (Bisa Dilipat) -->
+                <div class="collapse mb-3" id="batchCategoryGuide">
+                    <div class="p-2 px-3 border rounded bg-body-tertiary small" style="font-size: 0.78rem;">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong class="text-primary"><i class="fa fa-book-open me-1"></i> Panduan Singkat Kategori Buku</strong>
+                            <button type="button" class="btn-close" style="font-size: 0.6rem;" data-bs-toggle="collapse" data-bs-target="#batchCategoryGuide" aria-label="Tutup"></button>
+                        </div>
+                        <div class="row g-1">
+                            <div class="col-md-6"><strong>Buku Paket:</strong> Buku teks pelajaran wajib siswa.</div>
+                            <div class="col-md-6"><strong>Buku Guru:</strong> Buku panduan mengajar khusus guru.</div>
+                            <div class="col-md-6"><strong>Buku Modul:</strong> LKS / modul latihan semesteran.</div>
+                            <div class="col-md-6"><strong>Ensiklopedia:</strong> Kumpulan pengetahuan tematik/berjilid.</div>
+                            <div class="col-md-6"><strong>Referensi:</strong> Kamus, atlas, almanak (rujukan cepat).</div>
+                            <div class="col-md-6"><strong>Fiksi:</strong> Cerita rekaan (novel, cerpen, dongeng).</div>
+                            <div class="col-md-6"><strong>Non-Fiksi:</strong> Buku literasi/pengayaan berbasis fakta &amp; wawasan.</div>
+                            <div class="col-md-6"><strong>Koleksi Umum:</strong> Campuran / di luar 7 kategori di atas.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Indikator Progres Antrean OCR -->
+                <div id="batchCoverProgressWrap" class="mb-3 d-none">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span id="batchCoverProgressText" class="fw-semibold text-primary">Memproses foto...</span>
+                        <span id="batchCoverProgressPct" class="text-muted">0%</span>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div id="batchCoverProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Toolbar Kapitalisasi & Tabel Pratinjau -->
+                <div id="batchCoverTableWrap" class="d-none">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <span class="small text-muted">
+                            Periksa hasil ekstraksi tiap sampul di bawah ini. <strong>No. Induk, Kode DDC, &amp; Sampul</strong> terpasang otomatis saat disimpan.
+                        </span>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Ubah Kapitalisasi">
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="upper" title="HURUF BESAR SEMUA">AA</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="lower" title="huruf kecil semua">aa</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="title" title="Huruf Besar Awal Kata">Aa</button>
+                            </div>
+                            <button type="button" id="btnClearBatchCover" class="btn btn-outline-danger btn-sm py-0 px-2">
+                                <i class="fa fa-trash-can me-1"></i> Bersihkan
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive border rounded" style="max-height: 380px; overflow: auto;">
+                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.8rem; min-width: 960px;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 58px;" class="text-center">Sampul</th>
+                                    <th style="min-width: 220px;">Judul Buku</th>
+                                    <th style="min-width: 155px;">Pengarang</th>
+                                    <th style="min-width: 155px;">Penerbit</th>
+                                    <th style="min-width: 130px;">Kategori</th>
+                                    <th style="width: 75px;">Tahun</th>
+                                    <th style="min-width: 120px;">ISBN</th>
+                                    <th style="width: 68px;">Eks</th>
+                                    <th style="width: 38px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchCoverBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="batchCoverEmptyHint" class="text-center text-muted small py-5 border rounded">
+                    <i class="fa fa-images fa-2x mb-2 d-block opacity-50"></i>
+                    Pilih satu atau beberapa foto sampul buku di atas untuk mengekstrak Judul, Pengarang, dan Penerbit secara otomatis.
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <span class="small text-muted" id="batchCoverCountInfo">0 buku siap disimpan</span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" id="btnSaveBatchCover" class="btn btn-success btn-sm px-4 fw-semibold" disabled>
+                        <i class="fa fa-save me-1"></i> Simpan Semua ke Katalog
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Pop-up Lightbox Pratinjau Sampul Ukuran Besar (Tanpa Menutup Modal Batch) -->
+<div id="batchCoverLightbox" class="d-none position-fixed top-0 start-0 w-100 h-100 align-items-center justify-content-center p-3" style="z-index: 1080; background: rgba(0, 0, 0, 0.78);">
+    <div class="bg-body border rounded-3 shadow-lg p-2 d-flex flex-column" style="max-width: 92vw; max-height: 92vh;">
+        <div class="d-flex justify-content-between align-items-center gap-3 px-2 pb-2 mb-2 border-bottom">
+            <span id="batchCoverLightboxTitle" class="small fw-bold text-truncate" style="max-width: 70vw;">Pratinjau Sampul</span>
+            <button type="button" id="btnCloseCoverLightbox" class="btn-close" aria-label="Tutup"></button>
+        </div>
+        <div class="text-center overflow-auto">
+            <img id="batchCoverLightboxImg" src="" alt="Pratinjau Sampul Besar" class="img-fluid rounded" style="max-height: 82vh; width: auto; object-fit: contain;">
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const filesInput   = document.getElementById('batchCoverFiles');
+    const defCat       = document.getElementById('batchCoverDefaultCat');
+    const defYear      = document.getElementById('batchCoverDefaultYear');
+    const defStok      = document.getElementById('batchCoverDefaultStok');
+    const btnApplyDef  = document.getElementById('btnApplyCoverDefaults');
+    const progWrap     = document.getElementById('batchCoverProgressWrap');
+    const progText     = document.getElementById('batchCoverProgressText');
+    const progPct      = document.getElementById('batchCoverProgressPct');
+    const progBar      = document.getElementById('batchCoverProgressBar');
+    const tableWrap    = document.getElementById('batchCoverTableWrap');
+    const emptyHint    = document.getElementById('batchCoverEmptyHint');
+    const tbody        = document.getElementById('batchCoverBody');
+    const alertEl      = document.getElementById('batchCoverAlert');
+    const btnSave      = document.getElementById('btnSaveBatchCover');
+    const btnClear     = document.getElementById('btnClearBatchCover');
+    const countInfo    = document.getElementById('batchCoverCountInfo');
+    if (!filesInput) return;
+
+    const categoryOptionsHtml = Array.from(defCat.options)
+        .map(o => `<option value="${o.value.replace(/"/g, '&quot;')}">${o.textContent}</option>`)
+        .join('');
+
+    function escBc(s) {
+        return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function updateBatchCoverState() {
+        const count = tbody.querySelectorAll('tr').length;
+        countInfo.textContent = count + ' buku siap disimpan';
+        btnSave.disabled = count === 0;
+        tableWrap.classList.toggle('d-none', count === 0);
+        emptyHint.classList.toggle('d-none', count > 0);
+    }
+
+    function appendCoverRow(item) {
+        const tr = document.createElement('tr');
+        tr.dataset.coverPath = item.cover_path || '';
+        tr.dataset.rawText = item.raw_text || '';
+        tr.dataset.correctedText = item.corrected_text || '';
+        tr.dataset.avgSimilarity = item.avg_similarity ?? 100;
+
+        tr.innerHTML = `
+            <td class="text-center p-1">
+                <img src="${escBc(item.cover_path)}" alt="Sampul" class="rounded border bc-thumb-preview" title="Klik untuk perbesar sampul" style="width: 44px; height: 58px; object-fit: cover; cursor: zoom-in;">
+            </td>
+            <td><input type="text" class="form-control form-control-sm bc-title fw-semibold" value="${escBc(item.title)}"></td>
+            <td><input type="text" class="form-control form-control-sm bc-author" value="${escBc(item.author)}"></td>
+            <td><input type="text" class="form-control form-control-sm bc-publisher" value="${escBc(item.publisher)}"></td>
+            <td><select class="form-select form-select-sm bc-category">${categoryOptionsHtml}</select></td>
+            <td><input type="text" class="form-control form-control-sm bc-year" value="${escBc(item.publish_year || defYear.value)}"></td>
+            <td><input type="text" class="form-control form-control-sm bc-isbn" maxlength="30" value="${escBc(item.isbn || '-')}"></td>
+            <td><input type="number" min="1" class="form-control form-control-sm bc-stok" value="${Math.max(1, parseInt(defStok.value, 10) || 1)}"></td>
+            <td class="text-center">
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 bc-del" title="Hapus Baris"><i class="fa fa-times"></i></button>
+            </td>
+        `;
+        tr.querySelector('.bc-category').value = defCat.value;
+        tr.querySelector('.bc-thumb-preview').addEventListener('click', () => {
+            const titleNow = tr.querySelector('.bc-title').value.trim() || 'Pratinjau Sampul';
+            openCoverLightbox(item.cover_path, titleNow);
+        });
+        tr.querySelector('.bc-del').addEventListener('click', () => {
+            tr.remove();
+            updateBatchCoverState();
+        });
+        tbody.appendChild(tr);
+        updateBatchCoverState();
+    }
+
+    const lightboxEl    = document.getElementById('batchCoverLightbox');
+    const lightboxImg   = document.getElementById('batchCoverLightboxImg');
+    const lightboxTitle = document.getElementById('batchCoverLightboxTitle');
+    const btnCloseLb    = document.getElementById('btnCloseCoverLightbox');
+
+    function openCoverLightbox(src, title) {
+        if (!lightboxEl || !src) return;
+        lightboxImg.src = src;
+        lightboxTitle.textContent = title || 'Pratinjau Sampul';
+        lightboxEl.classList.remove('d-none');
+        lightboxEl.classList.add('d-flex');
+    }
+
+    function closeCoverLightbox() {
+        if (!lightboxEl) return;
+        lightboxEl.classList.add('d-none');
+        lightboxEl.classList.remove('d-flex');
+        lightboxImg.src = '';
+    }
+
+    document.querySelectorAll('.arsip-zoomable-img').forEach(img => {
+        img.addEventListener('click', () => {
+            openCoverLightbox(img.getAttribute('src'), img.dataset.title || 'Pratinjau Gambar');
+        });
+    });
+
+    btnCloseLb?.addEventListener('click', closeCoverLightbox);
+    lightboxEl?.addEventListener('click', function (e) {
+        if (e.target === lightboxEl) closeCoverLightbox();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && lightboxEl && !lightboxEl.classList.contains('d-none')) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeCoverLightbox();
+        }
+    }, true);
+
+    filesInput.addEventListener('change', async function () {
+        const files = Array.from(this.files || []);
+        if (!files.length) return;
+
+        alertEl.classList.add('d-none');
+        progWrap.classList.remove('d-none');
+        filesInput.disabled = true;
+        btnSave.disabled = true;
+
+        let okCount = 0;
+        let failMessages = [];
+
+        for (let i = 0; i < files.length; i++) {
+            const pct = Math.round(((i) / files.length) * 100);
+            progText.textContent = `Memproses sampul ${i + 1} dari ${files.length}: ${files[i].name}`;
+            progPct.textContent = pct + '%';
+            progBar.style.width = pct + '%';
+
+            const fd = new FormData();
+            fd.append('action', 'extract_cover_batch_ocr');
+            fd.append('cover_photo', files[i]);
+
+            try {
+                const resp = await fetch('ajax_excel_handler.php', { method: 'POST', body: fd });
+                const res = await resp.json();
+                if (res.success) {
+                    appendCoverRow(res);
+                    okCount++;
+                } else {
+                    failMessages.push(`${files[i].name}: ${res.message || 'Gagal diproses'}`);
+                }
+            } catch (err) {
+                failMessages.push(`${files[i].name}: Gangguan koneksi server`);
+            }
+        }
+
+        progBar.style.width = '100%';
+        progPct.textContent = '100%';
+        progText.textContent = `Selesai memproses ${files.length} foto.`;
+        setTimeout(() => progWrap.classList.add('d-none'), 900);
+
+        filesInput.value = '';
+        filesInput.disabled = false;
+        updateBatchCoverState();
+
+        if (failMessages.length) {
+            alertEl.className = 'alert alert-warning py-2 small mb-3';
+            alertEl.innerHTML = `Berhasil mengekstrak <strong>${okCount}</strong> sampul. Sebagian gagal:<br>${failMessages.map(m => escBc(m)).join('<br>')}`;
+        } else if (okCount > 0) {
+            alertEl.className = 'alert alert-info py-2 small mb-3';
+            alertEl.innerHTML = `<i class="fa fa-check-circle me-1"></i> Berhasil mengekstrak <strong>${okCount} sampul buku</strong>. Silakan periksa atau sesuaikan eksemplar sebelum menyimpan.`;
+        }
+    });
+
+    btnApplyDef.addEventListener('click', function () {
+        const rows = tbody.querySelectorAll('tr');
+        if (!rows.length) return;
+        const catVal  = defCat.value;
+        const yearVal = defYear.value.trim();
+        const stokVal = Math.max(1, parseInt(defStok.value, 10) || 1);
+        rows.forEach(tr => {
+            tr.querySelector('.bc-category').value = catVal;
+            if (yearVal !== '') tr.querySelector('.bc-year').value = yearVal;
+            tr.querySelector('.bc-stok').value = stokVal;
+        });
+        alertEl.className = 'alert alert-success py-2 small mb-3';
+        alertEl.textContent = `Kategori (${catVal}), Tahun (${yearVal || '-'}), dan Stok (${stokVal} eks) diterapkan ke seluruh ${rows.length} baris.`;
+    });
+
+    document.querySelectorAll('.btn-bc-case').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const mode = this.dataset.case;
+            const convert = (s) => {
+                if (mode === 'upper') return s.toUpperCase();
+                if (mode === 'lower') return s.toLowerCase();
+                return s.toLowerCase().replace(/(^|[\s(\["'\/.-])([a-z\u00C0-\u024F])/g, (_, sep, ch) => sep + ch.toUpperCase());
+            };
+            tbody.querySelectorAll('.bc-title, .bc-author, .bc-publisher').forEach(el => {
+                if (el.value && el.value !== '-') el.value = convert(el.value);
+            });
+        });
+    });
+
+    btnClear.addEventListener('click', function () {
+        tbody.innerHTML = '';
+        alertEl.classList.add('d-none');
+        updateBatchCoverState();
+    });
+
+    btnSave.addEventListener('click', async function () {
+        const rows = [];
+        tbody.querySelectorAll('tr').forEach(tr => {
+            const title = tr.querySelector('.bc-title').value.trim();
+            if (!title) return;
+            rows.push({
+                title: title,
+                author: tr.querySelector('.bc-author').value.trim() || '-',
+                publisher: tr.querySelector('.bc-publisher').value.trim() || '-',
+                category: tr.querySelector('.bc-category').value || 'Koleksi Umum',
+                publish_year: tr.querySelector('.bc-year').value.trim() || defYear.value.trim(),
+                isbn: tr.querySelector('.bc-isbn').value.trim() || '-',
+                total_count: Math.max(1, parseInt(tr.querySelector('.bc-stok').value, 10) || 1),
+                cover_path: tr.dataset.coverPath || '',
+                raw_text: tr.dataset.rawText || '',
+                corrected_text: tr.dataset.correctedText || '',
+                avg_similarity: parseFloat(tr.dataset.avgSimilarity || '100')
+            });
+        });
+        if (!rows.length) return;
+
+        const oldHtml = btnSave.innerHTML;
+        btnSave.disabled = true;
+        btnSave.innerHTML = '<i class="fa fa-spinner fa-spin me-1"></i> Menyimpan...';
+
+        const fd = new FormData();
+        fd.append('action', 'save_cover_batch_books');
+        fd.append('rows_json', JSON.stringify(rows));
+
+        try {
+            const resp = await fetch('ajax_excel_handler.php', { method: 'POST', body: fd });
+            const res = await resp.json();
+            if (res.success) {
+                window.location.href = 'arsip_buku.php?msg=batch_cover_saved&count=' + encodeURIComponent(res.saved_count || rows.length);
+            } else {
+                btnSave.disabled = false;
+                btnSave.innerHTML = oldHtml;
+                alertEl.className = 'alert alert-danger py-2 small mb-3';
+                alertEl.textContent = res.message || 'Gagal menyimpan data buku.';
+            }
+        } catch (err) {
+            btnSave.disabled = false;
+            btnSave.innerHTML = oldHtml;
+            alertEl.className = 'alert alert-danger py-2 small mb-3';
+            alertEl.textContent = 'Gagal menghubungi server saat menyimpan.';
+        }
+    });
+});
+</script>
+
 <?php render_ddc_datalist(); ?>
 
 <div class="modal fade" id="bulkDeleteModal" tabindex="-1" aria-hidden="true">
@@ -743,6 +1304,29 @@ document.addEventListener('DOMContentLoaded', function () {
     </div>
 </div>
 
+<?php if ($canSeeReminder): ?>
+<div class="modal fade" id="bulkCompleteModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <form method="POST" id="bulkCompleteForm" class="modal-content border-0 shadow">
+            <input type="hidden" name="bulk_mark_complete" value="1">
+            <?php if ($onlyIncomp): ?><input type="hidden" name="return_incomplete" value="1"><?php endif; ?>
+            <div id="bulkCompleteInputs"></div>
+            <div class="modal-body text-center p-4">
+                <i class="fa fa-check-double fa-3x text-success mb-3"></i>
+                <h6 class="fw-bold mb-2">Tandai Lengkap Sekaligus?</h6>
+                <p class="small text-muted mb-3">
+                    Sebanyak <strong id="bulkCompleteCountText">0</strong> buku terpilih akan ditandai <strong>Lengkap (Final)</strong> dan tidak muncul lagi di pengingat.
+                </p>
+                <div class="d-flex justify-content-center gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-success btn-sm px-3 fw-semibold">Ya, Tandai Semua</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const checkAll = document.getElementById('checkAllBooks');
@@ -752,18 +1336,39 @@ document.addEventListener('DOMContentLoaded', function () {
     const countModal = document.getElementById('bulkDeleteCountText');
     const inputsWrap = document.getElementById('bulkDeleteInputs');
 
+    const btnBulkComplete = document.getElementById('btnOpenBulkComplete');
+    const countCompleteSpan = document.getElementById('selectedCompleteCount');
+    const countCompleteModal = document.getElementById('bulkCompleteCountText');
+    const inputsCompleteWrap = document.getElementById('bulkCompleteInputs');
+
     function updateBulkState() {
         const checked = Array.from(boxes).filter(b => b.checked);
         countSpan.textContent = checked.length;
         countModal.textContent = checked.length;
         btnBulk.classList.toggle('d-none', checked.length === 0);
         inputsWrap.innerHTML = '';
+
+        if (btnBulkComplete) {
+            countCompleteSpan.textContent = checked.length;
+            countCompleteModal.textContent = checked.length;
+            btnBulkComplete.classList.toggle('d-none', checked.length === 0);
+            inputsCompleteWrap.innerHTML = '';
+        }
+
         checked.forEach(b => {
             const inp = document.createElement('input');
             inp.type = 'hidden';
             inp.name = 'selected_ids[]';
             inp.value = b.value;
             inputsWrap.appendChild(inp);
+
+            if (inputsCompleteWrap) {
+                const inpComp = document.createElement('input');
+                inpComp.type = 'hidden';
+                inpComp.name = 'selected_ids[]';
+                inpComp.value = b.value;
+                inputsCompleteWrap.appendChild(inpComp);
+            }
         });
     }
 

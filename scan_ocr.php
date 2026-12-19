@@ -412,15 +412,20 @@ include __DIR__ . '/partials/sidebar.php';
                     <div class="col-sm-6">
                       <div class="d-flex justify-content-between align-items-center mb-1">
                         <label class="form-label small fw-semibold mb-0">Pengarang</label>
-                        <button type="button" id="btnDittoPengarang" class="btn btn-link btn-sm p-0 text-decoration-none d-none" style="font-size:0.72rem; line-height:1;" title="Salin nama pengarang dari buku sebelumnya (untuk tanda -II-)">
-                          <i class="fa fa-clone me-1"></i>Sama (-II-)
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-none btn-ditto-field" data-ditto="pengarang" style="font-size:0.8rem; line-height:1;" title="Salin Pengarang dari buku sebelumnya" aria-label="Salin Pengarang">
+                          <i class="fa fa-clone"></i>
                         </button>
                       </div>
                       <input type="text" name="pengarang" id="input_pengarang" spellcheck="false" class="form-control form-control-sm">
                       <div id="suggest_pengarang" class="d-none mt-1 p-1 px-2 border rounded bg-body-tertiary small" style="font-size:0.75rem;"></div>
                     </div>
                     <div class="col-sm-6">
-                      <label class="form-label small fw-semibold mb-1">Penerbit</label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Penerbit</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-none btn-ditto-field" data-ditto="penerbit" style="font-size:0.8rem; line-height:1;" title="Salin Penerbit dari buku sebelumnya" aria-label="Salin Penerbit">
+                          <i class="fa fa-clone"></i>
+                        </button>
+                      </div>
                       <input type="text" name="penerbit" id="input_penerbit" spellcheck="true" class="form-control form-control-sm">
                       <div id="suggest_penerbit" class="d-none mt-1 p-1 px-2 border rounded bg-body-tertiary small" style="font-size:0.75rem;"></div>
                     </div>
@@ -430,16 +435,31 @@ include __DIR__ . '/partials/sidebar.php';
                       <div class="invalid-feedback">ISBN / ISSN wajib diisi (ketik "-" jika tidak tercantum).</div>
                     </div>
                     <div class="col-sm-3 col-6">
-                      <label class="form-label small fw-semibold mb-1">Tahun</label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Tahun</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-none btn-ditto-field" data-ditto="tahun" style="font-size:0.8rem; line-height:1;" title="Salin Tahun dari buku sebelumnya" aria-label="Salin Tahun">
+                          <i class="fa fa-clone"></i>
+                        </button>
+                      </div>
                       <input type="text" name="tahun" id="input_tahun" class="form-control form-control-sm">
                     </div>
                     <div class="col-sm-3 col-6">
-                      <label class="form-label small fw-semibold mb-1">Stok (Eks)</label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Stok (Eks)</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-none btn-ditto-field" data-ditto="stok" style="font-size:0.8rem; line-height:1;" title="Salin Stok dari buku sebelumnya" aria-label="Salin Stok">
+                          <i class="fa fa-clone"></i>
+                        </button>
+                      </div>
                       <input type="number" name="total_count" id="input_total_count" value="1" min="1" class="form-control form-control-sm" required>
                       <div class="invalid-feedback">Stok minimal 1 eksemplar.</div>
                     </div>
                     <div class="col-sm-6">
-                      <label class="form-label small fw-semibold mb-1">Kategori</label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Kategori</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bs-toggle="modal" data-bs-target="#modalPanduanOcrKategoriDdc" style="font-size:0.8rem; line-height:1;" title="Panduan Memilih Kategori Buku & Kode DDC">
+                          <i class="fa fa-circle-question"></i>
+                        </button>
+                      </div>
                       <select name="kategori" id="input_kategori" class="form-select form-select-sm">
                         <?php foreach (get_book_categories() as $catOpt): ?>
                           <option value="<?= esc($catOpt); ?>"><?= esc($catOpt); ?></option>
@@ -447,7 +467,12 @@ include __DIR__ . '/partials/sidebar.php';
                       </select>
                     </div>
                     <div class="col-sm-6">
-                      <label class="form-label small fw-semibold mb-1">Klasifikasi DDC</label>
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Klasifikasi DDC</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bs-toggle="modal" data-bs-target="#modalPanduanOcrKategoriDdc" style="font-size:0.8rem; line-height:1;" title="Panduan Kode DDC & Kategori Buku">
+                          <i class="fa fa-circle-question"></i>
+                        </button>
+                      </div>
                       <input type="text" name="dewey_no" id="input_dewey_no" list="ddcList" class="form-control form-control-sm" value="500" placeholder="Ketik kode/subjek">
                       <?php render_ddc_datalist(); ?>
                     </div>
@@ -502,6 +527,68 @@ include __DIR__ . '/partials/sidebar.php';
 
     </div>
   </div>
+</div>
+
+<!-- Modal Panduan Kategori & Klasifikasi DDC -->
+<div class="modal fade" id="modalPanduanOcrKategoriDdc" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">
+                    <i class="fa fa-circle-question text-primary me-2"></i> Panduan Memilih Kategori Buku &amp; Kode DDC
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body small">
+                <h6 class="fw-bold mb-2">1. Perbedaan 8 Kategori Buku</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 24%;">Kategori</th>
+                                <th>Ciri Utama &amp; Contoh</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td class="fw-semibold">Buku Paket</td><td>Buku teks pelajaran wajib siswa (contoh: <em>Matematika SMP Kelas IX</em>, <em>Bahasa Indonesia VII</em>).</td></tr>
+                            <tr><td class="fw-semibold">Buku Guru</td><td>Buku pegangan khusus guru (tertulis <em>Buku Panduan Guru</em>).</td></tr>
+                            <tr><td class="fw-semibold">Buku Modul</td><td>LKS, lembar aktivitas, atau modul pendamping semester (contoh: <em>Modul Cerdas Siswa / MCS</em>).</td></tr>
+                            <tr><td class="fw-semibold">Ensiklopedia</td><td>Kumpulan informasi ringkas berbagai topik disusun menurut abjad/tema (biasanya berjilid).</td></tr>
+                            <tr><td class="fw-semibold">Referensi</td><td>Buku rujukan cepat dibaca di tempat (contoh: <em>KBBI</em>, <em>Kamus Inggris-Indonesia</em>, <em>Atlas</em>).</td></tr>
+                            <tr><td class="fw-semibold">Fiksi</td><td>Buku cerita rekaan/imajinasi (contoh: novel, cerpen, dongeng, cerita rakyat, komik cerita).</td></tr>
+                            <tr><td class="fw-semibold">Non-Fiksi</td><td>Buku literasi/pengayaan berbasis fakta &amp; pengetahuan (contoh: <em>Ecopreneur</em>, <em>Aneka Batuan di Alam</em>, <em>Cuaca dan Iklim</em>).</td></tr>
+                            <tr><td class="fw-semibold">Koleksi Umum</td><td>Kategori cadangan jika bersifat campuran atau tidak masuk 7 kategori di atas.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold mb-2">2. Ringkasan 10 Kelas Utama DDC</h6>
+                <div class="row g-2">
+                    <div class="col-sm-6">
+                        <ul class="list-group list-group-flush border rounded">
+                            <li class="list-group-item py-1"><code>000</code> — Karya Umum, Komputer, Informatika</li>
+                            <li class="list-group-item py-1"><code>100</code> — Filsafat, Psikologi, Karakter</li>
+                            <li class="list-group-item py-1"><code>200</code> — Agama</li>
+                            <li class="list-group-item py-1"><code>300</code> — Ilmu Sosial, IPS, PPKn, Ekonomi/Bisnis</li>
+                            <li class="list-group-item py-1"><code>400</code> — Bahasa &amp; Kamus</li>
+                        </ul>
+                    </div>
+                    <div class="col-sm-6">
+                        <ul class="list-group list-group-flush border rounded">
+                            <li class="list-group-item py-1"><code>500</code> — Sains, Matematika, IPA, Alam/Cuaca</li>
+                            <li class="list-group-item py-1"><code>600</code> — Teknologi, Kesehatan, Pertanian, Terapan</li>
+                            <li class="list-group-item py-1"><code>700</code> — Kesenian, Musik, Olahraga, Prakarya</li>
+                            <li class="list-group-item py-1"><code>800</code> — Kesusastraan, Novel, Puisi, Cerita</li>
+                            <li class="list-group-item py-1"><code>900</code> — Sejarah, Geografi, Biografi</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -1017,7 +1104,7 @@ document.getElementById('ocrForm').addEventListener('submit', function(e) {
     document.getElementById('savedCounterBadge').classList.add('d-none');
     document.getElementById('multiSaveAlert').classList.add('d-none');
     document.getElementById('btnFinishAfterBatch')?.classList.add('d-none');
-    document.getElementById('btnDittoPengarang')?.classList.add('d-none');
+    document.querySelectorAll('.btn-ditto-field').forEach(b => b.classList.add('d-none'));
 
     fetch('process_ocr.php', { method: 'POST', body: formData })
     .then(response => response.json())
@@ -1182,10 +1269,23 @@ document.getElementById('formSimpanArsip')?.addEventListener('submit', function(
     if (!validateArsipForm()) e.preventDefault();
 });
 
-document.getElementById('btnDittoPengarang')?.addEventListener('click', function() {
-    if (!lastSavedMeta.pengarang || lastSavedMeta.pengarang === '-') return;
-    document.getElementById('input_pengarang').value = lastSavedMeta.pengarang;
-    updateAutoDdcAndCall();
+document.querySelectorAll('.btn-ditto-field').forEach(btn => {
+    btn.addEventListener('click', function() {
+        const key = this.dataset.ditto;
+        const val = lastSavedMeta[key];
+        if (!val || val === '-') return;
+        const targetMap = {
+            pengarang: 'input_pengarang',
+            penerbit: 'input_penerbit',
+            tahun: 'input_tahun',
+            stok: 'input_total_count'
+        };
+        const el = document.getElementById(targetMap[key]);
+        if (!el) return;
+        el.value = val;
+        el.classList.remove('is-invalid');
+        if (key === 'pengarang') updateAutoDdcAndCall();
+    });
 });
 
 // 5. Tombol "Simpan & Lanjut Buku Berikutnya" (AJAX tanpa reload)
@@ -1222,9 +1322,15 @@ document.getElementById('btnSaveNext').addEventListener('click', function() {
                 tahun: document.getElementById('input_tahun').value.trim() || lastSavedMeta.tahun,
                 stok: document.getElementById('input_total_count').value || lastSavedMeta.stok
             };
-            if (lastSavedMeta.pengarang) {
-                document.getElementById('btnDittoPengarang')?.classList.remove('d-none');
-            }
+            document.querySelectorAll('.btn-ditto-field').forEach(btn => {
+                const key = btn.dataset.ditto;
+                const val = lastSavedMeta[key];
+                const hasVal = Boolean(val && val !== '-');
+                btn.classList.remove('d-none');
+                btn.disabled = !hasVal;
+                btn.classList.toggle('opacity-25', !hasVal);
+                btn.title = hasVal ? ('Salin dari buku sebelumnya: ' + val) : 'Belum ada riwayat nilai dari buku sebelumnya';
+            });
 
             const alertEl = document.getElementById('multiSaveAlert');
             alertEl.innerHTML = `<i class="fa fa-check-circle me-1"></i> Tersimpan: <strong>${escHtml(res.title)}</strong> (<code>${escHtml(res.archive_code)}</code>). Penerbit, Tahun, Kategori, & Stok dipertahankan otomatis untuk baris bertanda <code>-II-</code>.`;

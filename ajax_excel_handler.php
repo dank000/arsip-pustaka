@@ -663,3 +663,336 @@ if ($action === 'assign_cover_photo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     ]);
     exit;
 }
+
+if ($action === 'extract_cover_batch_ocr' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json');
+    if (!in_array(current_user()['role'] ?? '', ['admin', 'petugas'], true)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Akses ditolak.']);
+        exit;
+    }
+    if (!isset($_FILES['cover_photo']) || $_FILES['cover_photo']['error'] !== UPLOAD_ERR_OK) {
+        echo json_encode(['success' => false, 'message' => 'Foto sampul buku tidak ditemukan.']);
+        exit;
+    }
+    if ($_FILES['cover_photo']['size'] > 5 * 1024 * 1024) {
+        echo json_encode(['success' => false, 'message' => 'Ukuran foto maksimal 5 MB.']);
+        exit;
+    }
+
+    $rawBytes = file_get_contents($_FILES['cover_photo']['tmp_name']);
+    $imgInfo  = @getimagesizefromstring($rawBytes);
+    $allowed  = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    $mime     = $imgInfo['mime'] ?? '';
+    if ($imgInfo === false || !isset($allowed[$mime])) {
+        echo json_encode(['success' => false, 'message' => 'Format sampul harus JPG, PNG, atau WEBP.']);
+        exit;
+    }
+
+    $apiKey = get_setting('google_vision_api_key', '');
+    if ($apiKey === '') {
+        echo json_encode(['success' => false, 'message' => 'API Key Google Cloud Vision belum diatur di Pengaturan.']);
+        exit;
+    }
+
+    $payload = json_encode([
+        'requests' => [[
+            'image'    => ['content' => base64_encode($rawBytes)],
+            'features' => [['type' => 'DOCUMENT_TEXT_DETECTION']]
+        ]]
+    ]);
+
+    $ch = curl_init('https://vision.googleapis.com/v1/images:annotate?key=' . urlencode($apiKey));
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    $isLocalEnv = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', '127.0.0.1', 'arsip-pustaka.test'], true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, !$isLocalEnv);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $isLocalEnv ? 0 : 2);
+    $resp     = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode !== 200) {
+        echo json_encode(['success' => false, 'message' => 'Gagal menghubungi Google Cloud Vision API (HTTP ' . $httpCode . ').']);
+        exit;
+    }
+
+    $visionData = json_decode($resp, true);
+    $rawText    = trim($visionData['responses'][0]['fullTextAnnotation']['text'] ?? '');
+    if ($rawText === '') {
+        echo json_encode(['success' => false, 'message' => 'Teks tidak terbaca pada foto sampul.']);
+        exit;
+    }
+
+    require_once __DIR__ . '/includes/levenshtein_helper.php';
+    $levRes  = process_levenshtein_correction($pdo, $rawText);
+    $corrMap = [];
+    foreach ($levRes['matrix_details'] as $md) {
+        $corrMap[strtolower($md['original'])] = $md['corrected'];
+    }
+
+    // Simpan foto sampul dengan awalan cover_ agar otomatis tampil di Portal Publik
+    $uploadDir = __DIR__ . '/uploads/arsip_scan/';
+    if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+    $newFile   = 'cover_' . time() . '_' . bin2hex(random_bytes(3)) . '.' . $allowed[$mime];
+    file_put_contents($uploadDir . $newFile, $rawBytes);
+    $coverPath = 'uploads/arsip_scan/' . $newFile;
+
+    // Kelompokkan boundingPoly menjadi baris teks beserta tinggi huruf & posisi vertikal
+    $page = $visionData['responses'][0]['fullTextAnnotation']['pages'][0] ?? null;
+    $imgW = (int)($page['width'] ?? ($imgInfo[0] ?? 1000));
+    $imgH = (int)($page['height'] ?? ($imgInfo[1] ?? 1000));
+    if ($imgW <= 0) $imgW = 1000;
+    if ($imgH <= 0) $imgH = 1000;
+
+    $words = [];
+    $annotations = $visionData['responses'][0]['textAnnotations'] ?? [];
+    for ($i = 1; $i < count($annotations); $i++) {
+        $wText = trim($annotations[$i]['description'] ?? '');
+        $verts = $annotations[$i]['boundingPoly']['vertices'] ?? [];
+        if ($wText === '' || count($verts) < 4) continue;
+        $xs = array_map(fn($v) => (int)($v['x'] ?? 0), $verts);
+        $ys = array_map(fn($v) => (int)($v['y'] ?? 0), $verts);
+        $minX = max(0, min($xs));
+        $minY = max(0, min($ys));
+        $maxY = min($imgH, max($ys));
+        $cleanKey = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $wText));
+        $display  = $corrMap[strtolower($wText)] ?? ($corrMap[$cleanKey] ?? $wText);
+        $words[]  = [
+            'text' => $display,
+            'x'    => ($minX / $imgW) * 100,
+            'y'    => ($minY / $imgH) * 100,
+            'h'    => (max(1, $maxY - $minY) / $imgH) * 100
+        ];
+    }
+
+    usort($words, fn($a, $b) => $a['y'] <=> $b['y']);
+    $lines = [];
+    foreach ($words as $w) {
+        $cy = $w['y'] + ($w['h'] / 2);
+        $placed = false;
+        foreach ($lines as &$ln) {
+            if (abs($cy - $ln['cy']) <= max($w['h'], $ln['avgH']) * 0.65) {
+                $ln['items'][] = $w;
+                $ln['avgH'] = array_sum(array_column($ln['items'], 'h')) / count($ln['items']);
+                $ln['minY'] = min($ln['minY'], $w['y']);
+                $placed = true;
+                break;
+            }
+        }
+        unset($ln);
+        if (!$placed) {
+            $lines[] = ['cy' => $cy, 'minY' => $w['y'], 'avgH' => $w['h'], 'items' => [$w], 'role' => null];
+        }
+    }
+
+    $maxOverallH = 0.0;
+    foreach ($lines as &$ln) {
+        usort($ln['items'], fn($a, $b) => $a['x'] <=> $b['x']);
+        $ln['text'] = trim(preg_replace('/\s+/', ' ', implode(' ', array_column($ln['items'], 'text'))));
+        if ($ln['avgH'] > $maxOverallH) $maxOverallH = $ln['avgH'];
+    }
+    unset($ln);
+
+    $dictPenerbit = $pdo->query("SELECT word FROM master_dictionary WHERE field_type = 'penerbit' AND CHAR_LENGTH(word) >= 4")->fetchAll(PDO::FETCH_COLUMN);
+    $pubPattern   = '/\b(cv\.?|pt\.?|ud\.?|pustaka|penerbit|press|media|grafika|erlangga|gramedia|yudhistira|balai|intan|pariwara|grafindo|masmedia|serangkai|arya\s+duta|kementerian|perbukuan)\b/i';
+    $noisePattern = '/^(buku\s+pengayaan|pengayaan|pengetahuan|tingkat\s+smp|smp\/mts|kurikulum|edisi\s+revisi|cetakan|isbn|issn|buku\s+paket|buku\s+siswa|buku\s+guru|modul\s+ajar|kelas\s+[0-9ivx]+)$/i';
+
+    // 1. Deteksi Penerbit
+    $publisher = '';
+    foreach ($lines as &$ln) {
+        $t = $ln['text'];
+        $matchedDict = false;
+        foreach ($dictPenerbit as $dp) {
+            if (stripos($t, $dp) !== false) { $matchedDict = true; break; }
+        }
+        if ($matchedDict || preg_match($pubPattern, $t)) {
+            $cleanPub = preg_replace('/^[A-Z]{2,4}\s+(?=(?:CV|PT|UD)\b)/i', '', $t);
+            $publisher = trim($cleanPub);
+            $ln['role'] = 'publisher';
+            break;
+        }
+    }
+    unset($ln);
+
+    if ($publisher === '') {
+        for ($i = count($lines) - 1; $i >= 0; $i--) {
+            if ($lines[$i]['cy'] >= 78 && strlen(preg_replace('/[^a-zA-Z]/', '', $lines[$i]['text'])) >= 5) {
+                $publisher = $lines[$i]['text'];
+                $lines[$i]['role'] = 'publisher';
+                break;
+            }
+        }
+    }
+
+    // 2. Tandai badge/label dekoratif kecil agar tidak masuk ke Judul atau Pengarang
+    foreach ($lines as &$ln) {
+        if ($ln['role'] !== null) continue;
+        $t = $ln['text'];
+        if ($ln['avgH'] < $maxOverallH * 0.45 && (preg_match($noisePattern, $t) || preg_match('/tingkat\s+smp|buku\s+pengayaan|kurikulum\s+merdeka/i', $t))) {
+            $ln['role'] = 'noise';
+        }
+    }
+    unset($ln);
+
+    // 3. Deteksi Judul (baris dengan ukuran huruf terbesar)
+    $maxTitleH = 0.0;
+    foreach ($lines as $ln) {
+        if ($ln['role'] === null && $ln['cy'] < 80 && strlen(preg_replace('/[^a-zA-Z0-9]/', '', $ln['text'])) >= 3) {
+            if ($ln['avgH'] > $maxTitleH) $maxTitleH = $ln['avgH'];
+        }
+    }
+    $titleParts = [];
+    $titleMinY  = 100.0;
+    foreach ($lines as &$ln) {
+        if ($ln['role'] !== null || $ln['cy'] >= 80) continue;
+        if ($maxTitleH > 0 && $ln['avgH'] >= $maxTitleH * 0.50 && strlen(preg_replace('/[^a-zA-Z0-9]/', '', $ln['text'])) >= 2) {
+            $titleParts[] = $ln['text'];
+            $titleMinY = min($titleMinY, $ln['minY']);
+            $ln['role'] = 'title';
+        }
+    }
+    unset($ln);
+    $title = trim(implode(' ', $titleParts));
+    if ($title === '') {
+        $fallbackLines = array_values(array_filter(array_map('trim', explode("\n", $levRes['corrected_text']))));
+        $title = mb_strimwidth($fallbackLines[0] ?? 'Tanpa Judul', 0, 150, '');
+    }
+
+    // 4. Deteksi Pengarang (teks tersisa di bagian atas/tengah, dominan huruf)
+    $author = '';
+    foreach ($lines as $ln) {
+        if ($ln['role'] !== null || $ln['cy'] >= 75) continue;
+        $t = trim($ln['text']);
+        $alphaCount = strlen(preg_replace('/[^a-zA-Z]/', '', $t));
+        $digitCount = strlen(preg_replace('/[^0-9]/', '', $t));
+        $wordCount  = str_word_count($t);
+        if ($alphaCount >= 4 && $digitCount === 0 && $wordCount >= 1 && $wordCount <= 6 && strlen($t) <= 60) {
+            $author = $t;
+            break;
+        }
+    }
+
+    // 5. Deteksi Tahun & ISBN jika tercantum di sampul
+    $year = '';
+    $maxYAllowed = (int)date('Y') + 1;
+    if (preg_match_all('/\b(19\d{2}|20\d{2})\b/', $rawText, $ym)) {
+        foreach ($ym[1] as $candY) {
+            if ((int)$candY >= 1950 && (int)$candY <= $maxYAllowed) {
+                $year = $candY;
+                break;
+            }
+        }
+    }
+    $isbn = '';
+    $normRaw = preg_replace('/\s*[-–—]\s*/', '-', $rawText);
+    if (preg_match('/\b(97[89][-\s]?\d{1,5}[-\s]?\d{1,7}[-\s]?\d{1,7}[-\s]?\d|\d{9}[\dXx])\b/', $normRaw, $im)) {
+        $isbn = preg_replace('/\s+/', '-', $im[1]);
+    }
+
+    echo json_encode([
+        'success'        => true,
+        'cover_path'     => $coverPath,
+        'title'          => $title,
+        'author'         => $author ?: '-',
+        'publisher'      => $publisher ?: '-',
+        'publish_year'   => $year,
+        'isbn'           => $isbn ?: '-',
+        'raw_text'       => $levRes['raw_text'],
+        'corrected_text' => $levRes['corrected_text'],
+        'avg_similarity' => $levRes['avg_similarity']
+    ]);
+    exit;
+}
+
+if ($action === 'save_cover_batch_books' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json');
+    if (!in_array(current_user()['role'] ?? '', ['admin', 'petugas'], true)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Akses ditolak.']);
+        exit;
+    }
+
+    $rows = json_decode($_POST['rows_json'] ?? '[]', true);
+    if (!is_array($rows) || empty($rows)) {
+        echo json_encode(['success' => false, 'message' => 'Tidak ada data buku yang akan disimpan.']);
+        exit;
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $userId      = current_user()['id'] ?? null;
+        $yearNow     = date('Y');
+        $seqCounter  = (int)$pdo->query("SELECT COUNT(*) FROM archives")->fetchColumn() + 1;
+        $stmtCheckNo = $pdo->prepare("SELECT 1 FROM archives WHERE no_induk = ? LIMIT 1");
+        $stmtIns     = $pdo->prepare("
+            INSERT INTO archives
+            (archive_code, no_induk, isbn, call_number, dewey_no, title, author, publisher, publish_location, publish_year, category, total_count, available_stock, scan_image_path, ocr_raw_text, ocr_corrected_text, avg_similarity, digitized_by, verified_by, verification_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Terverifikasi')
+        ");
+
+        $detectDdc = function (string $title): string {
+            $j = strtolower($title);
+            if (preg_match('/psikologi|karakter|moral|etika|bullying|perilaku|motivasi|kepribadian|filsafat/', $j)) return '100';
+            if (preg_match('/agama|islam|ramadhan|alquran|akhlak|ibadah|nabi|rasul/', $j)) return '200';
+            if (preg_match('/pancasila|kewarganegaraan|sosial|ips|ekonomi|hukum|pengusaha|entrepreneur|ecopreneur|bisnis|wirausaha|polisi|pendidikan|masyarakat/', $j)) return '300';
+            if (preg_match('/bahasa|kamus|inggris|english|sunda|sastra indonesia/', $j)) return '400';
+            if (preg_match('/matematika|alam|ipa|sains|fisika|biologi|kimia|batuan|bumi|hewan|tumbuhan|cuaca|iklim|laut|bencana|lingkungan|ekosistem|energi|planet/', $j)) return '500';
+            if (preg_match('/teknologi|kesehatan|pertanian|memasak|komputer|informatika|kuliner|kedokteran|gizi|budidaya|ternak/', $j)) return '600';
+            if (preg_match('/seni|musik|olahraga|prakarya|melukis|tari|budaya|kerajinan|fotografi/', $j)) return '700';
+            if (preg_match('/sastra|novel|puisi|cerita|dongeng|fiksi|kisah|asyiknya|petualangan|komik/', $j)) return '800';
+            if (preg_match('/sejarah|geografi|nusantara|biografi|pahlawan|kerajaan|wisata|dunia/', $j)) return '900';
+            return '000';
+        };
+
+        $saved = 0;
+        foreach ($rows as $r) {
+            $title = trim((string)($r['title'] ?? ''));
+            if ($title === '') continue;
+
+            do {
+                $noInduk = str_pad((string)$seqCounter, 4, '0', STR_PAD_LEFT) . '/PUST/' . $yearNow;
+                $seqCounter++;
+                $stmtCheckNo->execute([$noInduk]);
+            } while ($stmtCheckNo->fetchColumn());
+
+            $code      = generate_archive_code($pdo) . '-' . str_pad((string)($saved + 1), 2, '0', STR_PAD_LEFT);
+            $author    = trim((string)($r['author'] ?? '-')) ?: '-';
+            $publisher = trim((string)($r['publisher'] ?? '-')) ?: '-';
+            $year      = trim((string)($r['publish_year'] ?? $yearNow)) ?: $yearNow;
+            $isbn      = substr(trim((string)($r['isbn'] ?? '-')) ?: '-', 0, 30);
+            $category  = trim((string)($r['category'] ?? 'Koleksi Umum')) ?: 'Koleksi Umum';
+            $stok      = max(1, (int)($r['total_count'] ?? 1));
+            $ddc       = $detectDdc($title);
+            $aInit     = strtoupper(substr(preg_replace('/[^a-zA-Z]/', '', $author) ?: 'PUS', 0, 3));
+            $tInit     = strtolower(substr(preg_replace('/[^a-zA-Z]/', '', $title) ?: 'a', 0, 1));
+            $callNo    = $ddc . ' ' . $aInit . ' ' . $tInit;
+
+            $coverPath = trim((string)($r['cover_path'] ?? ''));
+            if (!preg_match('#^uploads/arsip_scan/cover_[a-zA-Z0-9_]+\.(jpg|png|webp)$#', $coverPath)) {
+                $coverPath = '';
+            }
+
+            $rawText  = trim((string)($r['raw_text'] ?? ''));
+            $corrText = trim((string)($r['corrected_text'] ?? ''));
+            $avgSim   = (float)($r['avg_similarity'] ?? 100);
+
+            $stmtIns->execute([
+                $code, $noInduk, $isbn, $callNo, $ddc, $title, $author, $publisher, $year,
+                $category, $stok, $stok, $coverPath, $rawText, $corrText, $avgSim, $userId, $userId
+            ]);
+            $saved++;
+        }
+
+        $pdo->commit();
+        echo json_encode(['success' => true, 'saved_count' => $saved]);
+        exit;
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('Batch cover save error: ' . $e->getMessage());
+        echo json_encode(['success' => false, 'message' => 'Gagal menyimpan koleksi buku batch ke database.']);
+        exit;
+    }
+}
