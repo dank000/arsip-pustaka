@@ -19,10 +19,15 @@ foreach ($allMembers as $m) {
 $cardsToPrint = [];
 if ($mode === 'all') {
     $cardsToPrint = $allMembers;
-} elseif ($mode === 'class' && $filterClass !== '') {
-    foreach ($allMembers as $m) {
-        if (trim((string)$m['class_name']) === $filterClass) {
-            $cardsToPrint[] = $m;
+} elseif ($mode === 'class') {
+    if ($filterClass === '' && !empty($classList)) {
+        $filterClass = $classList[0];
+    }
+    if ($filterClass !== '') {
+        foreach ($allMembers as $m) {
+            if (trim((string)$m['class_name']) === $filterClass) {
+                $cardsToPrint[] = $m;
+            }
         }
     }
 } else {
@@ -82,17 +87,28 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
     .id-card-body { flex: 1; padding: 2mm 3.5mm; display: flex; gap: 3mm; align-items: center; }
     .id-photo-box {
       width: 20mm; height: 25mm; border: 0.4mm solid #94a3b8; border-radius: 1.5mm;
-      background: #e2e8f0; overflow: hidden; flex-shrink: 0;
+      background: #e2e8f0; overflow: hidden; flex-shrink: 0; position: relative; cursor: pointer;
       display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 6.5pt; text-align: center;
     }
     .id-photo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .photo-slot-actions {
+      position: absolute; top: 2px; right: 2px; display: none; gap: 2px; z-index: 3;
+    }
+    .id-photo-box:hover .photo-slot-actions { display: flex; }
+    .photo-slot-btn {
+      width: 18px; height: 18px; border: 0; border-radius: 3px; padding: 0;
+      background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 9px; line-height: 18px;
+      text-align: center; cursor: pointer;
+    }
+    .photo-slot-btn:hover { background: #2563eb; }
+    .photo-slot-btn.btn-del:hover { background: #dc2626; }
     .id-info-table { width: 100%; font-size: 6.8pt; line-height: 1.35; border-collapse: collapse; }
     .id-info-table td { padding: 0.3mm 0; vertical-align: top; }
     .id-info-label { width: 17mm; color: #475569; font-weight: 600; }
     .id-info-val { font-weight: 700; color: #0f172a; }
     .id-card-footer {
       height: 5.5mm; background: #f8fafc; border-top: 0.3mm solid #e2e8f0;
-      padding: 0 3.5mm; display: flex; justify-content: space-between; align-items: center; font-size: 5.5pt; color: #475569;
+      padding: 0 3.5mm; display: flex; justify-content: flex-end; align-items: center; font-size: 5.5pt; color: #475569;
     }
     .id-back-body { flex: 1; padding: 2mm 3.8mm; font-size: 5.9pt; line-height: 1.3; display: flex; flex-direction: column; justify-content: space-between; }
     .id-back-body ol { padding-left: 3.5mm; margin: 0; }
@@ -161,13 +177,15 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
             <input type="text" name="ta" id="inputTA" value="<?php echo esc($tahunAjaran); ?>" class="form-control form-control-sm">
           </div>
 
-          <?php if ($mode === 'single'): ?>
           <div class="col-md-3">
-            <label class="form-label small fw-semibold mb-1">Pas Foto (Opsional)</label>
-            <input type="file" id="photoInput" accept="image/*" class="form-control form-control-sm">
+            <label class="form-label small fw-semibold mb-1">
+              <?php echo $mode === 'single' ? 'Pas Foto (Opsional)' : 'Upload Pas Foto Massal'; ?>
+            </label>
+            <input type="file" id="photoInput" accept="image/*" <?php echo $mode !== 'single' ? 'multiple' : ''; ?> class="form-control form-control-sm">
           </div>
-          <?php endif; ?>
         </form>
+        <input type="file" id="singleSlotPhotoInput" accept="image/*" class="d-none">
+        <div id="photoMatchInfo" class="small text-success mt-2 d-none"></div>
         <?php if (!$ttdUrl): ?>
           <div class="small text-muted mt-2">
             <i class="fa fa-circle-info text-info me-1"></i> Tips: Simpan potongan gambar tanda tangan Koordinator Perpustakaan di <code>assets/img/ttd_koordinator.png</code> agar otomatis tampil di bagian belakang kartu.
@@ -180,7 +198,7 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
       <div class="alert alert-warning text-center">Pilih anggota atau kelas terlebih dahulu untuk menampilkan kartu.</div>
     <?php else: ?>
       <div class="cards-sheet">
-        <?php foreach ($cardsToPrint as $card): ?>
+        <?php foreach ($cardsToPrint as $idx => $card): ?>
         <div class="card-pair">
           <div class="id-card">
             <div class="id-card-header">
@@ -194,7 +212,11 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
               </div>
             </div>
             <div class="id-card-body">
-              <div class="id-photo-box card-photo-slot">
+              <div class="id-photo-box card-photo-slot"
+                   data-index="<?php echo $idx; ?>"
+                   data-name="<?php echo esc($card['fullname']); ?>"
+                   data-nis="<?php echo esc($card['nis_nip']); ?>"
+                   title="Klik untuk pilih / ganti pas foto <?php echo esc($card['fullname']); ?>">
                 <span>PAS FOTO<br>2 × 3</span>
               </div>
               <table class="id-info-table">
@@ -221,7 +243,6 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
               </table>
             </div>
             <div class="id-card-footer">
-              <span>Berlaku selama menjadi warga sekolah</span>
               <strong>PERPUSTAKAAN AKSARA</strong>
             </div>
           </div>
@@ -258,7 +279,6 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
               </div>
             </div>
             <div class="id-card-footer">
-              <span>Berlaku selama menjadi warga sekolah</span>
               <strong>PERPUSTAKAAN AKSARA</strong>
             </div>
           </div>
@@ -269,20 +289,127 @@ foreach (['assets/img/ttd_koordinator.png', 'assets/img/ttd_koordinator.jpg', 'a
   </div>
 
   <script>
+    const slots = Array.from(document.querySelectorAll('.card-photo-slot'));
+    const slotUrls = new Array(slots.length).fill(null);
     const photoInput = document.getElementById('photoInput');
-    if (photoInput) {
-      photoInput.addEventListener('change', function(e) {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function(ev) {
-          document.querySelectorAll('.card-photo-slot').forEach(slot => {
-            slot.innerHTML = '<img src="' + ev.target.result + '" alt="Foto Anggota">';
-          });
-        };
-        reader.readAsDataURL(file);
+    const singleSlotInput = document.getElementById('singleSlotPhotoInput');
+    const photoMatchInfo = document.getElementById('photoMatchInfo');
+    const isBatchMode = <?php echo $mode !== 'single' ? 'true' : 'false'; ?>;
+    let activeSlotIdx = -1;
+
+    function normKey(str) {
+      return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function renderSlot(idx) {
+      const slot = slots[idx];
+      if (!slot) return;
+      const url = slotUrls[idx];
+      if (!url) {
+        slot.innerHTML = '<span>PAS FOTO<br>2 × 3</span>';
+        return;
+      }
+      const shiftBtn = isBatchMode
+        ? '<button type="button" class="photo-slot-btn btn-shift" title="Siswa ini tidak ikut foto: kosongkan & geser foto ke absen bawahnya"><i class="fa fa-arrow-down"></i></button>'
+        : '';
+      slot.innerHTML =
+        '<img src="' + url + '" alt="Foto Anggota">' +
+        '<div class="photo-slot-actions no-print">' +
+          shiftBtn +
+          '<button type="button" class="photo-slot-btn btn-del" title="Hapus foto ini"><i class="fa fa-times"></i></button>' +
+        '</div>';
+
+      slot.querySelector('.btn-del')?.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        slotUrls[idx] = null;
+        renderSlot(idx);
+      });
+      slot.querySelector('.btn-shift')?.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        for (let i = slots.length - 1; i > idx; i--) {
+          slotUrls[i] = slotUrls[i - 1];
+        }
+        slotUrls[idx] = null;
+        for (let i = idx; i < slots.length; i++) renderSlot(i);
       });
     }
+
+    slots.forEach((slot, idx) => {
+      slot.addEventListener('click', function() {
+        activeSlotIdx = idx;
+        singleSlotInput.value = '';
+        singleSlotInput.click();
+      });
+    });
+
+    if (singleSlotInput) {
+      singleSlotInput.addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file || activeSlotIdx < 0) return;
+        slotUrls[activeSlotIdx] = URL.createObjectURL(file);
+        renderSlot(activeSlotIdx);
+      });
+    }
+
+    if (photoInput) {
+      photoInput.addEventListener('change', function(e) {
+        const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
+        if (!files.length) return;
+
+        if (!isBatchMode) {
+          slotUrls[0] = URL.createObjectURL(files[0]);
+          renderSlot(0);
+          return;
+        }
+
+        let matched = 0;
+        let unmatchedNames = [];
+
+        files.forEach(file => {
+          const baseName = file.name.replace(/\.[^/.]+$/, '').trim();
+          const key = normKey(baseName);
+          let targetIdx = -1;
+
+          // 1. Cocokkan dengan NIS/NIP atau Nama Lengkap (untuk foto susulan bernamakan siswa)
+          if (key.length >= 3) {
+            targetIdx = slots.findIndex(s => {
+              const nisK = normKey(s.dataset.nis);
+              const nameK = normKey(s.dataset.name);
+              return (nisK && nisK === key) || (nameK && (nameK === key || nameK.includes(key) || key.includes(nameK)));
+            });
+          }
+
+          // 2. Cocokkan dengan nomor urut / absen, misal (1).JPG, 01.jpg, 12.jpg
+          if (targetIdx === -1) {
+            const numMatch = baseName.match(/^\(?0*(\d{1,3})\)?$/);
+            if (numMatch) {
+              const absen = parseInt(numMatch[1], 10);
+              if (absen >= 1 && absen <= slots.length) {
+                targetIdx = absen - 1;
+              }
+            }
+          }
+
+          if (targetIdx !== -1) {
+            slotUrls[targetIdx] = URL.createObjectURL(file);
+            renderSlot(targetIdx);
+            matched++;
+          } else {
+            unmatchedNames.push(file.name);
+          }
+        });
+
+        if (photoMatchInfo) {
+          photoMatchInfo.classList.remove('d-none');
+          let msg = '<i class="fa fa-check-circle me-1"></i> <strong>' + matched + '</strong> dari ' + slots.length + ' kartu terisi pas foto.';
+          if (unmatchedNames.length > 0) {
+            msg += ' <span class="text-muted">(' + unmatchedNames.length + ' file tidak cocok otomatis; klik langsung kotak foto pada kartu untuk memasang foto susulan.)</span>';
+          }
+          photoMatchInfo.innerHTML = msg;
+        }
+      });
+    }
+
     const inputTA = document.getElementById('inputTA');
     if (inputTA) {
       inputTA.addEventListener('input', function() {

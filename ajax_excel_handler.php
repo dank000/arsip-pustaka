@@ -756,15 +756,17 @@ if ($action === 'extract_cover_batch_ocr' && $_SERVER['REQUEST_METHOD'] === 'POS
         $xs = array_map(fn($v) => (int)($v['x'] ?? 0), $verts);
         $ys = array_map(fn($v) => (int)($v['y'] ?? 0), $verts);
         $minX = max(0, min($xs));
+        $maxX = min($imgW, max($xs));
         $minY = max(0, min($ys));
         $maxY = min($imgH, max($ys));
         $cleanKey = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $wText));
         $display  = $corrMap[strtolower($wText)] ?? ($corrMap[$cleanKey] ?? $wText);
         $words[]  = [
             'text' => $display,
-            'x'    => ($minX / $imgW) * 100,
-            'y'    => ($minY / $imgH) * 100,
-            'h'    => (max(1, $maxY - $minY) / $imgH) * 100
+            'x'    => round(($minX / $imgW) * 100, 2),
+            'y'    => round(($minY / $imgH) * 100, 2),
+            'w'    => round((max(1, $maxX - $minX) / $imgW) * 100, 2),
+            'h'    => round((max(1, $maxY - $minY) / $imgH) * 100, 2)
         ];
     }
 
@@ -798,7 +800,7 @@ if ($action === 'extract_cover_batch_ocr' && $_SERVER['REQUEST_METHOD'] === 'POS
 
     $dictPenerbit = $pdo->query("SELECT word FROM master_dictionary WHERE field_type = 'penerbit' AND CHAR_LENGTH(word) >= 4")->fetchAll(PDO::FETCH_COLUMN);
     $pubPattern   = '/\b(cv\.?|pt\.?|ud\.?|pustaka|penerbit|press|media|grafika|erlangga|gramedia|yudhistira|balai|intan|pariwara|grafindo|masmedia|serangkai|arya\s+duta|kementerian|perbukuan)\b/i';
-    $noisePattern = '/^(buku\s+pengayaan|pengayaan|pengetahuan|tingkat\s+smp|smp\/mts|kurikulum|edisi\s+revisi|cetakan|isbn|issn|buku\s+paket|buku\s+siswa|buku\s+guru|modul\s+ajar|kelas\s+[0-9ivx]+)$/i';
+    $noisePattern = '/^(buku|buku\s+pengayaan|pengayaan|pengetahuan|tingkat\s+smp.*|smp\/mts.*|kurikulum.*|edisi\s+revisi|cetakan|isbn|issn|buku\s+paket|buku\s+siswa|buku\s+guru|modul\s+ajar|kelas\s+[0-9ivx]+)$/i';
 
     // 1. Deteksi Penerbit
     $publisher = '';
@@ -902,7 +904,8 @@ if ($action === 'extract_cover_batch_ocr' && $_SERVER['REQUEST_METHOD'] === 'POS
         'isbn'           => $isbn ?: '-',
         'raw_text'       => $levRes['raw_text'],
         'corrected_text' => $levRes['corrected_text'],
-        'avg_similarity' => $levRes['avg_similarity']
+        'avg_similarity' => $levRes['avg_similarity'],
+        'ocr_boxes'      => $words
     ]);
     exit;
 }

@@ -889,7 +889,7 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 <!-- Modal Input Batch Buku dari Foto Sampul (Literasi / Pengayaan) -->
-<div class="modal fade" id="modalBatchCoverInput" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="modalBatchCoverInput" tabindex="-1" data-bs-focus="false" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
@@ -1021,15 +1021,222 @@ document.addEventListener('DOMContentLoaded', function () {
     </div>
 </div>
 
-<!-- Pop-up Lightbox Pratinjau Sampul Ukuran Besar (Tanpa Menutup Modal Batch) -->
-<div id="batchCoverLightbox" class="d-none position-fixed top-0 start-0 w-100 h-100 align-items-center justify-content-center p-3" style="z-index: 1080; background: rgba(0, 0, 0, 0.78);">
-    <div class="bg-body border rounded-3 shadow-lg p-2 d-flex flex-column" style="max-width: 92vw; max-height: 92vh;">
-        <div class="d-flex justify-content-between align-items-center gap-3 px-2 pb-2 mb-2 border-bottom">
-            <span id="batchCoverLightboxTitle" class="small fw-bold text-truncate" style="max-width: 70vw;">Pratinjau Sampul</span>
-            <button type="button" id="btnCloseCoverLightbox" class="btn-close" aria-label="Tutup"></button>
+<!-- Pop-up Lightbox Pratinjau Sampul + Zoom & Seleksi Teks OCR -->
+<style>
+  .lb-ocr-box {
+    position: absolute;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(59, 130, 246, 0.5);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .lb-ocr-box:hover {
+    background: rgba(59, 130, 246, 0.32);
+    border-color: #2563eb;
+  }
+  .lb-ocr-box.selected {
+    background: rgba(16, 185, 129, 0.36);
+    border: 1.5px solid #10b981;
+  }
+  .lb-suggest-box {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1095;
+    max-height: 195px;
+    overflow-y: auto;
+    font-size: 0.82rem;
+  }
+  .lb-suggest-item {
+    padding: 5px 10px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .lb-suggest-item:hover {
+    background-color: var(--bs-tertiary-bg);
+  }
+  .lb-suggest-item.active {
+    background-color: var(--bs-primary);
+    color: #fff;
+  }
+  .lb-suggest-item.active .lb-suggest-hint {
+    color: rgba(255, 255, 255, 0.85) !important;
+  }
+  .lb-modal-card {
+    width: min(940px, 95vw);
+    max-height: 94vh;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .lb-side-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 10;
+    width: 40px;
+    height: 54px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(15, 23, 42, 0.34);
+    color: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.62;
+    transition: opacity 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  }
+  .lb-side-nav.lb-prev { left: 12px; }
+  .lb-side-nav.lb-next { right: 12px; }
+  .lb-side-nav:hover:not(:disabled) {
+    opacity: 1;
+    background: rgba(37, 99, 235, 0.92);
+    color: #fff;
+    border-color: rgba(147, 197, 253, 0.7);
+    transform: translateY(-50%) scale(1.06);
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+  }
+  .lb-side-nav:disabled {
+    opacity: 0.16;
+    cursor: not-allowed;
+  }
+  .lb-meta-chip {
+    cursor: pointer;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    padding: 5px 9px;
+    background: var(--bs-body-bg);
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+  .lb-meta-chip:hover {
+    border-color: rgba(var(--bs-primary-rgb), 0.5);
+  }
+  .lb-meta-chip.is-target {
+    border-color: var(--bs-primary);
+    background: rgba(var(--bs-primary-rgb), 0.08);
+    box-shadow: 0 0 0 1px rgba(var(--bs-primary-rgb), 0.2);
+  }
+  .lb-meta-chip.is-flash {
+    border-color: #10b981 !important;
+    background: rgba(16, 185, 129, 0.14) !important;
+  }
+  .btn-lb-assign {
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 3px 11px;
+  }
+  .btn-lb-assign.active {
+    box-shadow: 0 2px 8px rgba(var(--bs-primary-rgb), 0.28);
+  }
+  #lbScrollWrap.can-pan { cursor: grab; }
+  #lbScrollWrap.is-panning { cursor: grabbing; user-select: none; }
+</style>
+<?php
+$lbSuggestItems = [];
+try {
+    $acPdo    = db();
+    $pubRows  = $acPdo->query("SELECT DISTINCT TRIM(publisher) FROM archives WHERE publisher IS NOT NULL AND TRIM(publisher) NOT IN ('', '-') ORDER BY publisher ASC LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+    $authRows = $acPdo->query("SELECT DISTINCT TRIM(author) FROM archives WHERE author IS NOT NULL AND TRIM(author) NOT IN ('', '-') ORDER BY author ASC LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+    $dictRows = $acPdo->query("SELECT DISTINCT TRIM(word) FROM master_dictionary WHERE field_type IN ('penerbit', 'pengarang') AND CHAR_LENGTH(TRIM(word)) >= 3 ORDER BY word ASC LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+    $seenLow  = [];
+    foreach (array_merge($pubRows, $authRows, $dictRows) as $it) {
+        $cleanIt = trim(preg_replace('/\s+/', ' ', (string)$it));
+        $k = mb_strtolower($cleanIt, 'UTF-8');
+        if ($cleanIt !== '' && $cleanIt !== '-' && !isset($seenLow[$k])) {
+            $seenLow[$k] = true;
+            $lbSuggestItems[] = $cleanIt;
+        }
+    }
+} catch (Throwable $e) {
+    $lbSuggestItems = [];
+}
+?>
+<div id="batchCoverLightbox" class="d-none position-fixed top-0 start-0 w-100 h-100 align-items-center justify-content-center p-3" style="z-index: 1080; background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px);">
+    <div class="lb-modal-card bg-body border shadow-lg d-flex flex-column">
+        <!-- Header Lightbox -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-bottom bg-body-tertiary">
+            <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary flex-shrink-0" style="width: 28px; height: 28px;">
+                    <i class="fa fa-book-open" style="font-size: 0.78rem;"></i>
+                </span>
+                <span id="lbCounterBadge" class="badge rounded-pill text-bg-primary bg-opacity-75 d-none flex-shrink-0" style="font-size: 0.7rem;">1 / 1</span>
+                <span id="batchCoverLightboxTitle" class="small fw-bold text-truncate" style="cursor: pointer;" title="Klik untuk memilih target Judul">Pratinjau Sampul</span>
+            </div>
+            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <div class="btn-group btn-group-sm shadow-sm">
+                    <button type="button" id="btnLbZoomOut" class="btn btn-outline-secondary py-0 px-2" title="Perkecil"><i class="fa fa-magnifying-glass-minus"></i></button>
+                    <button type="button" id="btnLbZoomReset" class="btn btn-outline-secondary py-0 px-2 fw-semibold" style="min-width: 50px; font-size: 0.74rem;">100%</button>
+                    <button type="button" id="btnLbZoomIn" class="btn btn-outline-secondary py-0 px-2" title="Perbesar"><i class="fa fa-magnifying-glass-plus"></i></button>
+                </div>
+                <button type="button" id="btnLbToggleBoxes" class="btn btn-sm btn-outline-primary py-0 px-2 d-none active" title="Tampilkan / Sembunyikan Kotak Teks OCR">
+                    <i class="fa fa-vector-square"></i>
+                </button>
+                <button type="button" id="btnCloseCoverLightbox" class="btn-close ms-2" aria-label="Tutup"></button>
+            </div>
         </div>
-        <div class="text-center overflow-auto">
-            <img id="batchCoverLightboxImg" src="" alt="Pratinjau Sampul Besar" class="img-fluid rounded" style="max-height: 82vh; width: auto; object-fit: contain;">
+
+        <!-- Area Pratinjau Gambar + Tombol Navigasi Sisi Kiri & Kanan -->
+        <div class="position-relative flex-grow-1 bg-body-tertiary">
+            <button type="button" id="btnLbPrev" class="lb-side-nav lb-prev d-none" title="Buku Sebelumnya">
+                <i class="fa fa-chevron-left fa-lg"></i>
+            </button>
+            <button type="button" id="btnLbNext" class="lb-side-nav lb-next d-none" title="Buku Berikutnya">
+                <i class="fa fa-chevron-right fa-lg"></i>
+            </button>
+
+            <div id="lbScrollWrap" class="text-center overflow-auto p-3" style="max-height: 62vh;">
+                <div id="lbImgStage" class="position-relative d-inline-block text-start shadow-sm rounded">
+                    <img id="batchCoverLightboxImg" src="" alt="Pratinjau Sampul Besar" class="rounded d-block" style="height: 56vh; width: auto; max-width: none; user-select: none;">
+                    <div id="batchCoverOcrLayer" class="position-absolute top-0 start-0 w-100 h-100"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Panel Metadata & Input Cepat OCR -->
+        <div id="lbOcrActionBar" class="d-none px-3 py-2 border-top bg-body">
+            <div class="row g-2 mb-2" style="font-size: 0.76rem;">
+                <div class="col-md-4">
+                    <div class="lb-meta-chip text-truncate" id="lbPrevAuthorWrap" data-target=".bc-author">
+                        <i class="fa fa-user-pen text-info me-1"></i><span class="text-muted">Pengarang:</span> <strong id="lbPrevAuthor">-</strong>
+                    </div>
+                </div>
+                <div class="col-md-5">
+                    <div class="lb-meta-chip text-truncate" id="lbPrevPublisherWrap" data-target=".bc-publisher">
+                        <i class="fa fa-building text-success me-1"></i><span class="text-muted">Penerbit:</span> <strong id="lbPrevPublisher">-</strong>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="lb-meta-chip text-truncate" id="lbPrevIsbnWrap" data-target=".bc-isbn">
+                        <i class="fa fa-barcode text-secondary me-1"></i><span class="text-muted">ISBN:</span> <strong id="lbPrevIsbn">-</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="d-flex flex-wrap gap-1 flex-shrink-0">
+                    <button type="button" class="btn btn-sm btn-outline-primary btn-lb-assign" data-target=".bc-title" data-label="Judul">Judul</button>
+                    <button type="button" class="btn btn-sm btn-outline-info btn-lb-assign" data-target=".bc-author" data-label="Pengarang">Pengarang</button>
+                    <button type="button" class="btn btn-sm btn-outline-success btn-lb-assign" data-target=".bc-publisher" data-label="Penerbit">Penerbit</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-lb-assign" data-target=".bc-isbn" data-label="ISBN">ISBN</button>
+                </div>
+                <div class="position-relative flex-grow-1" style="min-width: 240px;">
+                    <div id="lbSuggestBox" class="lb-suggest-box d-none bg-body border rounded-3 shadow py-1"></div>
+                    <div class="input-group input-group-sm">
+                        <span id="lbTargetBadge" class="input-group-text fw-semibold text-primary bg-primary bg-opacity-10 border-primary border-opacity-25">Pengarang</span>
+                        <input type="text" id="lbSelectedTextInput" class="form-control form-control-sm" autocomplete="off" placeholder="Klik kata di sampul atau ketik, lalu Enter...">
+                        <button type="button" id="btnLbApplyTarget" class="btn btn-primary px-2" title="Isi ke target aktif (Enter)"><i class="fa fa-turn-down fa-rotate-90"></i></button>
+                        <button type="button" id="btnLbClearSel" class="btn btn-outline-secondary" title="Bersihkan"><i class="fa fa-eraser"></i></button>
+                        <button type="button" id="btnLbCopySel" class="btn btn-outline-secondary" title="Salin"><i class="fa fa-copy"></i></button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -1076,6 +1283,7 @@ document.addEventListener('DOMContentLoaded', function () {
         tr.dataset.rawText = item.raw_text || '';
         tr.dataset.correctedText = item.corrected_text || '';
         tr.dataset.avgSimilarity = item.avg_similarity ?? 100;
+        tr._ocrBoxes = Array.isArray(item.ocr_boxes) ? item.ocr_boxes : [];
 
         tr.innerHTML = `
             <td class="text-center p-1">
@@ -1095,7 +1303,7 @@ document.addEventListener('DOMContentLoaded', function () {
         tr.querySelector('.bc-category').value = defCat.value;
         tr.querySelector('.bc-thumb-preview').addEventListener('click', () => {
             const titleNow = tr.querySelector('.bc-title').value.trim() || 'Pratinjau Sampul';
-            openCoverLightbox(item.cover_path, titleNow);
+            openCoverLightbox(item.cover_path, titleNow, tr);
         });
         tr.querySelector('.bc-del').addEventListener('click', () => {
             if (window.AksaraMotion) {
@@ -1110,15 +1318,333 @@ document.addEventListener('DOMContentLoaded', function () {
         updateBatchCoverState();
     }
 
-    const lightboxEl    = document.getElementById('batchCoverLightbox');
-    const lightboxImg   = document.getElementById('batchCoverLightboxImg');
-    const lightboxTitle = document.getElementById('batchCoverLightboxTitle');
-    const btnCloseLb    = document.getElementById('btnCloseCoverLightbox');
+    const lightboxEl       = document.getElementById('batchCoverLightbox');
+    const lightboxImg      = document.getElementById('batchCoverLightboxImg');
+    const lightboxTitle    = document.getElementById('batchCoverLightboxTitle');
+    const btnCloseLb       = document.getElementById('btnCloseCoverLightbox');
+    const lbOcrLayer       = document.getElementById('batchCoverOcrLayer');
+    const lbActionBar      = document.getElementById('lbOcrActionBar');
+    const lbSelectedInput  = document.getElementById('lbSelectedTextInput');
+    const btnLbZoomIn      = document.getElementById('btnLbZoomIn');
+    const btnLbZoomOut     = document.getElementById('btnLbZoomOut');
+    const btnLbZoomReset   = document.getElementById('btnLbZoomReset');
+    const btnLbToggleBoxes = document.getElementById('btnLbToggleBoxes');
+    const btnLbClearSel    = document.getElementById('btnLbClearSel');
+    const btnLbCopySel     = document.getElementById('btnLbCopySel');
+    const lbCounterBadge   = document.getElementById('lbCounterBadge');
+    const btnLbPrev        = document.getElementById('btnLbPrev');
+    const btnLbNext        = document.getElementById('btnLbNext');
+    const lbPrevAuthor     = document.getElementById('lbPrevAuthor');
+    const lbPrevPublisher  = document.getElementById('lbPrevPublisher');
+    const lbPrevIsbn       = document.getElementById('lbPrevIsbn');
+    const lbTargetBadge    = document.getElementById('lbTargetBadge');
+    const btnLbApplyTarget = document.getElementById('btnLbApplyTarget');
 
-    function openCoverLightbox(src, title) {
+    let lbActiveRow = null;
+    let lbZoom = 1.0;
+    let lbSelectedWords = [];
+    let lbManualEdited = false;
+    let lbActiveTarget = '.bc-author';
+    const lbTargetLabels = {
+        '.bc-title': 'Judul',
+        '.bc-author': 'Pengarang',
+        '.bc-publisher': 'Penerbit',
+        '.bc-isbn': 'ISBN'
+    };
+
+    const lbSuggestBox = document.getElementById('lbSuggestBox');
+    const LB_SUGGEST_STORAGE_KEY = 'aksara_lb_suggest_pool';
+    const lbDbSuggestItems = <?php echo json_encode($lbSuggestItems, JSON_UNESCAPED_UNICODE); ?>;
+    let lbLocalSuggestItems = [];
+    try {
+        const savedRaw = localStorage.getItem(LB_SUGGEST_STORAGE_KEY);
+        const parsed = savedRaw ? JSON.parse(savedRaw) : [];
+        if (Array.isArray(parsed)) lbLocalSuggestItems = parsed;
+    } catch (e) {
+        lbLocalSuggestItems = [];
+    }
+
+    const lbSuggestPool = [];
+    (function initLbSuggestPool() {
+        const seen = new Set();
+        [...lbLocalSuggestItems, ...lbDbSuggestItems].forEach(it => {
+            const clean = String(it || '').trim().replace(/\s+/g, ' ');
+            const low = clean.toLowerCase();
+            if (clean.length >= 3 && clean !== '-' && !seen.has(low)) {
+                seen.add(low);
+                lbSuggestPool.push(clean);
+            }
+        });
+    })();
+
+    let lbSuggestMatches = [];
+    let lbSuggestActiveIdx = -1;
+
+    function addToLbSuggestPool(val) {
+        const clean = String(val || '').trim().replace(/\s+/g, ' ');
+        if (clean.length < 3 || clean === '-') return;
+        const low = clean.toLowerCase();
+        if (!lbSuggestPool.some(item => item.toLowerCase() === low)) {
+            lbSuggestPool.unshift(clean);
+        }
+        if (!lbLocalSuggestItems.some(item => String(item).toLowerCase() === low)) {
+            lbLocalSuggestItems.unshift(clean);
+            if (lbLocalSuggestItems.length > 500) lbLocalSuggestItems.length = 500;
+            try {
+                localStorage.setItem(LB_SUGGEST_STORAGE_KEY, JSON.stringify(lbLocalSuggestItems));
+            } catch (e) {}
+        }
+    }
+
+    function hideLbSuggest() {
+        lbSuggestMatches = [];
+        lbSuggestActiveIdx = -1;
+        if (lbSuggestBox) {
+            lbSuggestBox.classList.add('d-none');
+            lbSuggestBox.innerHTML = '';
+        }
+    }
+
+    function applyLbSuggest(idx) {
+        if (idx < 0 || idx >= lbSuggestMatches.length) return;
+        lbSelectedInput.value = lbSuggestMatches[idx];
+        lbManualEdited = true;
+        hideLbSuggest();
+        lbSelectedInput.focus();
+    }
+
+    function renderLbSuggest(query) {
+        if (!lbSuggestBox) return;
+        const q = String(query || '').trim().toLowerCase();
+        if (q.length < 2) { hideLbSuggest(); return; }
+
+        const starts = [];
+        const contains = [];
+        for (const item of lbSuggestPool) {
+            const low = item.toLowerCase();
+            if (low === q) continue;
+            if (low.startsWith(q)) starts.push(item);
+            else if (low.includes(q)) contains.push(item);
+        }
+
+        lbSuggestMatches = starts.concat(contains).slice(0, 8);
+        if (!lbSuggestMatches.length) { hideLbSuggest(); return; }
+
+        lbSuggestActiveIdx = 0;
+        lbSuggestBox.innerHTML = '';
+        lbSuggestMatches.forEach((text, idx) => {
+            const row = document.createElement('div');
+            row.className = 'lb-suggest-item' + (idx === 0 ? ' active' : '');
+            const spanTxt = document.createElement('span');
+            spanTxt.className = 'text-truncate';
+            spanTxt.textContent = text;
+            const spanHint = document.createElement('span');
+            spanHint.className = 'lb-suggest-hint small text-muted flex-shrink-0';
+            spanHint.style.fontSize = '0.7rem';
+            spanHint.textContent = idx === 0 ? 'Tab' : '';
+            row.appendChild(spanTxt);
+            row.appendChild(spanHint);
+
+            row.addEventListener('mousedown', function (ev) {
+                ev.preventDefault();
+                applyLbSuggest(idx);
+            });
+            lbSuggestBox.appendChild(row);
+        });
+        lbSuggestBox.classList.remove('d-none');
+    }
+
+    function updateLbSuggestHighlight() {
+        const items = lbSuggestBox?.querySelectorAll('.lb-suggest-item') || [];
+        items.forEach((el, i) => {
+            const isAct = i === lbSuggestActiveIdx;
+            el.classList.toggle('active', isAct);
+            const hint = el.querySelector('.lb-suggest-hint');
+            if (hint) hint.textContent = isAct ? 'Tab' : '';
+            if (isAct) el.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    lightboxEl?.addEventListener('focusin', function (e) {
+        e.stopPropagation();
+    });
+    lbSelectedInput?.addEventListener('input', function () {
+        lbManualEdited = true;
+        renderLbSuggest(this.value);
+    });
+    function setLbActiveTarget(targetSel, focusInput = true) {
+        if (!lbTargetLabels[targetSel]) return;
+        lbActiveTarget = targetSel;
+        if (lbTargetBadge) lbTargetBadge.textContent = lbTargetLabels[targetSel];
+        document.querySelectorAll('.btn-lb-assign').forEach(b => {
+            b.classList.toggle('active', b.dataset.target === targetSel);
+        });
+        document.querySelectorAll('.lb-meta-chip').forEach(chip => {
+            chip.classList.toggle('is-target', chip.dataset.target === targetSel);
+        });
+        if (focusInput && lbSelectedInput) {
+            lbSelectedInput.focus();
+        }
+    }
+
+    function applyToLbTarget(targetSel = lbActiveTarget) {
+        const val = lbSelectedInput.value.trim();
+        if (!val || !lbActiveRow) return false;
+        const targetInput = lbActiveRow.querySelector(targetSel);
+        if (!targetInput) return false;
+
+        targetInput.value = val;
+        if (targetSel === '.bc-author' || targetSel === '.bc-publisher') {
+            addToLbSuggestPool(val);
+        }
+        hideLbSuggest();
+        syncLbMetaPreview();
+        clearLbSelection();
+
+        const chip = document.querySelector('.lb-meta-chip[data-target="' + targetSel + '"]');
+        if (chip) {
+            chip.classList.add('is-flash');
+            setTimeout(() => chip.classList.remove('is-flash'), 650);
+        }
+        if (btnLbApplyTarget) {
+            const oldHtml = btnLbApplyTarget.innerHTML;
+            btnLbApplyTarget.classList.replace('btn-primary', 'btn-success');
+            btnLbApplyTarget.innerHTML = '<i class="fa fa-check"></i>';
+            setTimeout(() => {
+                btnLbApplyTarget.classList.replace('btn-success', 'btn-primary');
+                btnLbApplyTarget.innerHTML = oldHtml;
+            }, 650);
+        }
+        return true;
+    }
+
+    lbSelectedInput?.addEventListener('keydown', function (e) {
+        if (lbSuggestMatches.length) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                lbSuggestActiveIdx = (lbSuggestActiveIdx + 1) % lbSuggestMatches.length;
+                updateLbSuggestHighlight();
+                return;
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                lbSuggestActiveIdx = (lbSuggestActiveIdx - 1 + lbSuggestMatches.length) % lbSuggestMatches.length;
+                updateLbSuggestHighlight();
+                return;
+            } else if (e.key === 'Tab' || e.key === 'Enter') {
+                e.preventDefault();
+                applyLbSuggest(lbSuggestActiveIdx >= 0 ? lbSuggestActiveIdx : 0);
+                return;
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                hideLbSuggest();
+                return;
+            }
+        }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            applyToLbTarget();
+        }
+    });
+    lbSelectedInput?.addEventListener('blur', function () {
+        setTimeout(hideLbSuggest, 120);
+    });
+
+    const lbScrollWrap = document.getElementById('lbScrollWrap');
+
+    function applyLbZoom() {
+        lightboxImg.style.height = (56 * lbZoom) + 'vh';
+        btnLbZoomReset.textContent = Math.round(lbZoom * 100) + '%';
+        lbScrollWrap?.classList.toggle('can-pan', lbZoom > 1.0);
+    }
+
+    function syncLbMetaPreview() {
+        if (!lbActiveRow) return;
+        const tVal = lbActiveRow.querySelector('.bc-title')?.value.trim() || 'Pratinjau Sampul';
+        const aVal = lbActiveRow.querySelector('.bc-author')?.value.trim() || '-';
+        const pVal = lbActiveRow.querySelector('.bc-publisher')?.value.trim() || '-';
+        const iVal = lbActiveRow.querySelector('.bc-isbn')?.value.trim() || '-';
+
+        lightboxTitle.textContent = tVal;
+        if (lbPrevAuthor) { lbPrevAuthor.textContent = aVal; lbPrevAuthor.parentElement.title = 'Pengarang: ' + aVal; }
+        if (lbPrevPublisher) { lbPrevPublisher.textContent = pVal; lbPrevPublisher.parentElement.title = 'Penerbit: ' + pVal; }
+        if (lbPrevIsbn) { lbPrevIsbn.textContent = iVal; lbPrevIsbn.parentElement.title = 'ISBN: ' + iVal; }
+    }
+
+    function clearLbSelection() {
+        lbSelectedWords = [];
+        lbManualEdited = false;
+        lbSelectedInput.value = '';
+        lbOcrLayer.querySelectorAll('.lb-ocr-box.selected').forEach(b => b.classList.remove('selected'));
+    }
+
+    function renderLbOcrBoxes(boxes) {
+        lbOcrLayer.innerHTML = '';
+        clearLbSelection();
+        if (!Array.isArray(boxes) || !boxes.length) return;
+        boxes.forEach((b, idx) => {
+            const div = document.createElement('div');
+            div.className = 'lb-ocr-box';
+            div.style.left = b.x + '%';
+            div.style.top = b.y + '%';
+            div.style.width = b.w + '%';
+            div.style.height = b.h + '%';
+            div.title = b.text;
+            div.dataset.idx = idx;
+            div.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                const existingPos = lbSelectedWords.findIndex(item => item.idx === idx);
+                if (existingPos !== -1) {
+                    lbSelectedWords.splice(existingPos, 1);
+                    div.classList.remove('selected');
+                    if (!lbManualEdited) {
+                        lbSelectedInput.value = lbSelectedWords.map(item => item.text).join(' ');
+                    }
+                } else {
+                    lbSelectedWords.push({ idx, text: b.text });
+                    div.classList.add('selected');
+                    if (lbManualEdited) {
+                        const cur = lbSelectedInput.value.trim();
+                        lbSelectedInput.value = cur ? (cur + ' ' + b.text) : b.text;
+                    } else {
+                        lbSelectedInput.value = lbSelectedWords.map(item => item.text).join(' ');
+                    }
+                }
+            });
+            lbOcrLayer.appendChild(div);
+        });
+    }
+
+    function openCoverLightbox(src, title, rowEl = null) {
         if (!lightboxEl || !src) return;
+        lbActiveRow = rowEl;
+        lbZoom = 1.0;
+        applyLbZoom();
+
         lightboxImg.src = src;
         lightboxTitle.textContent = title || 'Pratinjau Sampul';
+        syncLbMetaPreview();
+
+        const boxes = rowEl && Array.isArray(rowEl._ocrBoxes) ? rowEl._ocrBoxes : [];
+        const hasBoxes = boxes.length > 0;
+        renderLbOcrBoxes(boxes);
+        lbOcrLayer.classList.toggle('d-none', !hasBoxes);
+        btnLbToggleBoxes.classList.toggle('d-none', !hasBoxes);
+        btnLbToggleBoxes.classList.toggle('active', hasBoxes);
+        lbActionBar.classList.toggle('d-none', !rowEl);
+        btnLbPrev.classList.toggle('d-none', !rowEl);
+        btnLbNext.classList.toggle('d-none', !rowEl);
+        lbCounterBadge?.classList.toggle('d-none', !rowEl);
+
+        if (rowEl) {
+            const allRows = Array.from(tbody.querySelectorAll('tr'));
+            const curIdx = allRows.indexOf(rowEl);
+            btnLbPrev.disabled = curIdx <= 0;
+            btnLbNext.disabled = curIdx === -1 || curIdx >= allRows.length - 1;
+            if (lbCounterBadge) lbCounterBadge.textContent = (curIdx + 1) + ' / ' + allRows.length;
+            setLbActiveTarget(lbActiveTarget, false);
+        }
+
         lightboxEl.classList.remove('d-none', 'motion-exit');
         lightboxEl.classList.add('d-flex');
         const box = lightboxEl.firstElementChild;
@@ -1131,6 +1657,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function closeCoverLightbox() {
         if (!lightboxEl || lightboxEl.classList.contains('d-none')) return;
+        lbActiveRow = null;
         if (window.AksaraMotion && !window.AksaraMotion.prefersReduced) {
             lightboxEl.classList.add('motion-exit');
             setTimeout(() => {
@@ -1144,6 +1671,124 @@ document.addEventListener('DOMContentLoaded', function () {
             lightboxImg.src = '';
         }
     }
+
+    btnLbZoomIn?.addEventListener('click', () => { lbZoom = Math.min(3.0, +(lbZoom + 0.25).toFixed(2)); applyLbZoom(); });
+    btnLbZoomOut?.addEventListener('click', () => { lbZoom = Math.max(0.75, +(lbZoom - 0.25).toFixed(2)); applyLbZoom(); });
+    btnLbZoomReset?.addEventListener('click', () => { lbZoom = 1.0; applyLbZoom(); });
+
+    // Zoom In / Zoom Out menggunakan Scroll Mouse di area gambar
+    lbScrollWrap?.addEventListener('wheel', function (e) {
+        if (lightboxEl.classList.contains('d-none')) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.15 : -0.15;
+        const nextZoom = Math.min(3.0, Math.max(0.75, +(lbZoom + delta).toFixed(2)));
+        if (nextZoom !== lbZoom) {
+            lbZoom = nextZoom;
+            applyLbZoom();
+        }
+    }, { passive: false });
+
+    // Geser gambar (Drag-to-Pan) saat posisi Zoom > 100%
+    let lbPanning = false, lbDidPan = false, lbPanStartX = 0, lbPanStartY = 0, lbPanScrollL = 0, lbPanScrollT = 0;
+    lbScrollWrap?.addEventListener('mousedown', function (e) {
+        if (e.button !== 0 || lbZoom <= 1.0) return;
+        lbPanning = true;
+        lbDidPan = false;
+        lbPanStartX = e.clientX;
+        lbPanStartY = e.clientY;
+        lbPanScrollL = lbScrollWrap.scrollLeft;
+        lbPanScrollT = lbScrollWrap.scrollTop;
+    });
+    window.addEventListener('mousemove', function (e) {
+        if (!lbPanning || !lbScrollWrap) return;
+        const dx = e.clientX - lbPanStartX;
+        const dy = e.clientY - lbPanStartY;
+        if (!lbDidPan && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+            lbDidPan = true;
+            lbScrollWrap.classList.add('is-panning');
+        }
+        if (lbDidPan) {
+            lbScrollWrap.scrollLeft = lbPanScrollL - dx;
+            lbScrollWrap.scrollTop = lbPanScrollT - dy;
+        }
+    });
+    window.addEventListener('mouseup', function () {
+        if (!lbPanning) return;
+        lbPanning = false;
+        lbScrollWrap?.classList.remove('is-panning');
+        if (lbDidPan) setTimeout(() => { lbDidPan = false; }, 0);
+    });
+    lbScrollWrap?.addEventListener('click', function (e) {
+        if (lbDidPan) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+    btnLbToggleBoxes?.addEventListener('click', function () {
+        const hidden = lbOcrLayer.classList.toggle('d-none');
+        this.classList.toggle('active', !hidden);
+    });
+    btnLbClearSel?.addEventListener('click', clearLbSelection);
+    btnLbCopySel?.addEventListener('click', function () {
+        const val = lbSelectedInput.value.trim();
+        if (!val) return;
+        navigator.clipboard?.writeText(val);
+        const oldHtml = this.innerHTML;
+        this.innerHTML = '<i class="fa fa-check text-success"></i>';
+        setTimeout(() => { this.innerHTML = oldHtml; }, 900);
+    });
+
+    document.querySelectorAll('.btn-lb-assign').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const targetSel = this.dataset.target;
+            setLbActiveTarget(targetSel, true);
+            if (lbSelectedInput.value.trim() !== '') {
+                applyToLbTarget(targetSel);
+            }
+        });
+    });
+
+    document.querySelectorAll('.lb-meta-chip').forEach(chip => {
+        chip.addEventListener('click', function () {
+            setLbActiveTarget(this.dataset.target, true);
+        });
+    });
+
+    lightboxTitle?.addEventListener('click', function () {
+        if (lbActiveRow) setLbActiveTarget('.bc-title', true);
+    });
+
+    btnLbApplyTarget?.addEventListener('click', function () {
+        applyToLbTarget();
+        lbSelectedInput?.focus();
+    });
+
+    function navigateLbRow(delta) {
+        if (!lbActiveRow) return;
+        const allRows = Array.from(tbody.querySelectorAll('tr'));
+        const nextRow = allRows[allRows.indexOf(lbActiveRow) + delta];
+        if (!nextRow) return;
+        const nextTitle = nextRow.querySelector('.bc-title').value.trim() || 'Pratinjau Sampul';
+        openCoverLightbox(nextRow.dataset.coverPath, nextTitle, nextRow);
+    }
+    btnLbPrev?.addEventListener('click', () => navigateLbRow(-1));
+    btnLbNext?.addEventListener('click', () => navigateLbRow(1));
+
+    // Navigasi antar buku menggunakan Keyboard (Panah Kiri/Kanan, Alt+Panah, atau PageUp/PageDown)
+    document.addEventListener('keydown', function (e) {
+        if (!lightboxEl || lightboxEl.classList.contains('d-none') || !lbActiveRow) return;
+        const activeTag = document.activeElement?.tagName;
+        const inTextField = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+        const isEmptyInput = (document.activeElement === lbSelectedInput && lbSelectedInput.value.trim() === '');
+
+        if (e.key === 'PageUp' || (e.key === 'ArrowLeft' && (!inTextField || isEmptyInput || e.altKey))) {
+            e.preventDefault();
+            navigateLbRow(-1);
+        } else if (e.key === 'PageDown' || (e.key === 'ArrowRight' && (!inTextField || isEmptyInput || e.altKey))) {
+            e.preventDefault();
+            navigateLbRow(1);
+        }
+    });
 
     document.querySelectorAll('.arsip-zoomable-img').forEach(img => {
         img.addEventListener('click', () => {
