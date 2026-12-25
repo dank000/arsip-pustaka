@@ -141,6 +141,18 @@ if ($onlyIncomp) {
 
 $queryStr = "SELECT * FROM archives" . (!empty($where) ? " WHERE " . implode(" AND ", $where) : "") . " ORDER BY id DESC";
 
+$allowedViews = ['input_manual', 'auto_cover', 'batch_cover'];
+$reqView  = $_GET['view'] ?? 'list';
+$viewMode = in_array($reqView, $allowedViews, true) ? $reqView : 'list';
+
+if ($viewMode === 'input_manual') {
+    $pageTitle = 'Input Arsip Buku Manual - Perpustakaan Aksara';
+} elseif ($viewMode === 'auto_cover') {
+    $pageTitle = 'Auto-Sampul OCR - Perpustakaan Aksara';
+} elseif ($viewMode === 'batch_cover') {
+    $pageTitle = 'Input Batch Sampul Buku - Perpustakaan Aksara';
+}
+
 $stmt = db()->prepare($queryStr);
 $stmt->execute($params);
 $result = $stmt->fetchAll();
@@ -149,6 +161,324 @@ require_once 'partials/header.php';
 require_once 'partials/sidebar.php';
 ?>
 
+<?php if ($viewMode === 'input_manual'): ?>
+<main id="main" class="main-content p-4">
+    <div class="container-fluid">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <div>
+                <h2 class="text-maroon mb-1">Input Arsip Buku Manual</h2>
+                <p class="text-muted mb-0">Tambahkan koleksi buku baru ke katalog secara manual beserta gambar sampulnya.</p>
+            </div>
+            <a href="arsip_buku.php" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Kembali ke Katalog
+            </a>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <form method="POST" action="arsip_buku.php" enctype="multipart/form-data">
+                    <input type="hidden" name="add_manual" value="1">
+
+                    <div class="mb-4 p-3 border rounded bg-body-tertiary">
+                        <label class="form-label fw-semibold mb-2">Gambar Sampul Buku (Opsional)</label>
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <div class="position-relative flex-shrink-0">
+                                <img id="manualCoverPreview" src="" alt="Preview Sampul" class="rounded border d-none" style="height: 112px; width: 84px; object-fit: cover;">
+                                <div id="manualCoverPlaceholder" class="rounded border bg-body d-flex flex-column align-items-center justify-content-center text-muted small" style="height: 112px; width: 84px;">
+                                    <i class="fa fa-image fa-lg mb-1 opacity-50"></i>
+                                    <span style="font-size: 0.68rem;">Kosong</span>
+                                </div>
+                            </div>
+                            <div class="flex-grow-1">
+                                <input type="file" name="cover_image" id="manualCoverInput" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                                <div class="form-text small">Format JPG, PNG, atau WEBP (maks. 5 MB).</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">No. Induk / Inventaris <span class="text-danger">*</span></label>
+                            <input type="text" name="no_induk" class="form-control" placeholder="Contoh: 00412/PUST/2026" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ISBN <span class="text-danger">*</span></label>
+                            <input type="text" name="isbn" class="form-control" placeholder="978-602-..." required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Jenis Buku</label>
+                            <select name="category" class="form-select">
+                                <?php foreach (get_book_categories() as $catOpt): ?>
+                                    <option value="<?= esc($catOpt); ?>"><?= esc($catOpt); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Judul Lengkap Buku <span class="text-danger">*</span></label>
+                        <input type="text" name="title" class="form-control" required>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Nama Pengarang</label>
+                            <input type="text" name="author" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Penerbit</label>
+                            <input type="text" name="publisher" class="form-control">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Tahun Terbit</label>
+                            <input type="text" name="publish_year" value="<?= date('Y'); ?>" class="form-control">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Kode DDC (e-DDC)</label>
+                            <input type="text" name="dewey_no" list="ddcList" class="form-control" placeholder="Ketik kode / subjek...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Nomor Panggil</label>
+                            <input type="text" name="call_number" class="form-control" placeholder="510 BUD m">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Jumlah Eksemplar</label>
+                            <input type="number" name="total_count" value="1" min="1" class="form-control">
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary px-4">
+                            <i class="bi bi-save me-1"></i> Simpan Koleksi
+                        </button>
+                        <a href="arsip_buku.php" class="btn btn-light border px-4">Batal</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</main>
+
+<?php elseif ($viewMode === 'auto_cover'): ?>
+<main id="main" class="main-content p-4">
+    <div class="container-fluid">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <div>
+                <h2 class="text-maroon mb-1">Auto-Sampul OCR</h2>
+                <p class="text-muted mb-0">Pencocokan otomatis foto sampul buku dengan koleksi katalog menggunakan Cloud Vision OCR &amp; Levenshtein Distance.</p>
+            </div>
+            <a href="arsip_buku.php" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Kembali ke Katalog
+            </a>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <div id="autoCoverAlert" class="alert py-2 small d-none mb-3"></div>
+                <div class="row g-4">
+                    <div class="col-md-4 text-center">
+                        <div class="border rounded p-3 mb-3 d-flex align-items-center justify-content-center bg-body-tertiary" style="height: 280px; overflow: hidden;">
+                            <img id="autoCoverPreview" src="" alt="Preview Sampul" class="img-fluid rounded d-none" style="max-height: 260px; object-fit: contain;">
+                            <div id="autoCoverEmpty" class="text-muted small">
+                                <i class="fa fa-camera fa-2x mb-2 d-block opacity-50"></i>
+                                Pilih / foto sampul depan buku
+                            </div>
+                        </div>
+                        <label for="autoCoverFile" class="btn btn-primary w-100 mb-2">
+                            <i class="fa fa-upload me-1"></i> Pilih / Foto Sampul
+                        </label>
+                        <input type="file" id="autoCoverFile" accept="image/jpeg,image/png,image/webp" capture="environment" class="d-none">
+                        <div class="small text-muted">Otomatis membaca judul &amp; mencari buku paling mirip</div>
+                    </div>
+
+                    <div class="col-md-8">
+                        <div id="autoCoverLoading" class="text-center py-5 d-none">
+                            <div class="spinner-border text-primary mb-2"></div>
+                            <div class="small fw-semibold">Membaca judul sampul &amp; menghitung kemiripan...</div>
+                        </div>
+
+                        <div id="autoCoverResultWrap" class="d-none">
+                            <div class="small text-muted mb-3 p-2 px-3 border rounded bg-body-tertiary">
+                                <strong>Teks Terbaca di Sampul:</strong>
+                                <span id="autoCoverOcrText"></span>
+                            </div>
+
+                            <label class="form-label small fw-bold mb-2">Rekomendasi Buku Paling Mirip (Pilih 1):</label>
+                            <div id="autoCoverList" class="list-group mb-3"></div>
+
+                            <div class="border-top pt-3">
+                                <label class="form-label small text-muted mb-1">Atau pilih manual dari semua buku jika belum cocok:</label>
+                                <select id="autoCoverManualSelect" class="form-select form-select-sm">
+                                    <option value="">-- Gunakan pilihan rekomendasi di atas --</option>
+                                    <?php foreach ($result as $optBook): ?>
+                                        <option value="<?= (int)$optBook['id']; ?>">
+                                            [<?= htmlspecialchars($optBook['no_induk']); ?>] <?= htmlspecialchars($optBook['title']); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="autoCoverIdleHint" class="text-muted small py-5 text-center border rounded bg-body-tertiary">
+                            <i class="fa fa-wand-magic-sparkles fa-2x mb-2 d-block opacity-50"></i>
+                            Unggah foto sampul buku di sebelah kiri untuk melihat rekomendasi judul buku yang cocok secara otomatis.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                    <a href="arsip_buku.php" class="btn btn-light border px-4">Kembali</a>
+                    <button type="button" id="btnAssignAutoCover" class="btn btn-success px-4 fw-semibold" disabled>
+                        <i class="fa fa-check me-1"></i> Pasang Sampul ke Buku Terpilih
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<?php elseif ($viewMode === 'batch_cover'): ?>
+<main id="main" class="main-content p-4">
+    <div class="container-fluid">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <div>
+                <h2 class="text-maroon mb-1">Input Batch Buku dari Foto Sampul</h2>
+                <p class="text-muted mb-0">Unggah banyak foto sampul sekaligus untuk mengekstrak Judul, Pengarang, Penerbit, dan ISBN secara otomatis (OCR + Levenshtein).</p>
+            </div>
+            <a href="arsip_buku.php" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> Kembali ke Katalog
+            </a>
+        </div>
+
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <div id="batchCoverAlert" class="alert py-2 small d-none mb-3"></div>
+
+                <!-- Area Upload & Ketentuan Default Bersama -->
+                <div class="row g-2 align-items-end p-3 border rounded bg-body-tertiary mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold mb-1">Pilih Foto Sampul (Bisa Banyak Sekaligus)</label>
+                        <input type="file" id="batchCoverFiles" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" multiple>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold mb-0">Kategori Default</label>
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#batchCategoryGuide" role="button" aria-expanded="false" title="Lihat panduan perbedaan kategori buku">
+                                <i class="fa fa-circle-question"></i> Panduan
+                            </a>
+                        </div>
+                        <select id="batchCoverDefaultCat" class="form-select form-select-sm">
+                            <?php foreach (get_book_categories() as $catOpt): ?>
+                                <option value="<?= esc($catOpt); ?>" <?= $catOpt === 'Koleksi Umum' ? 'selected' : ''; ?>><?= esc($catOpt); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label small fw-semibold mb-1">Tahun Default</label>
+                        <input type="text" id="batchCoverDefaultYear" class="form-control form-control-sm" value="<?= date('Y'); ?>">
+                    </div>
+                    <div class="col-md-1 col-6">
+                        <label class="form-label small fw-semibold mb-1">Eks</label>
+                        <input type="number" id="batchCoverDefaultStok" class="form-control form-control-sm" value="1" min="1">
+                    </div>
+                    <div class="col-md-2 d-grid">
+                        <button type="button" id="btnApplyCoverDefaults" class="btn btn-outline-primary btn-sm" title="Terapkan Kategori, Tahun, & Jumlah Eksemplar ke seluruh baris di tabel">
+                            <i class="fa fa-check-double me-1"></i> Terapkan Semua
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Panduan Ringkas Kategori (Bisa Dilipat) -->
+                <div class="collapse mb-3" id="batchCategoryGuide">
+                    <div class="p-2 px-3 border rounded bg-body-tertiary small" style="font-size: 0.78rem;">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong class="text-primary"><i class="fa fa-book-open me-1"></i> Panduan Singkat Kategori Buku</strong>
+                            <button type="button" class="btn-close" style="font-size: 0.6rem;" data-bs-toggle="collapse" data-bs-target="#batchCategoryGuide" aria-label="Tutup"></button>
+                        </div>
+                        <div class="row g-1">
+                            <div class="col-md-6"><strong>Buku Paket:</strong> Buku teks pelajaran wajib siswa.</div>
+                            <div class="col-md-6"><strong>Buku Guru:</strong> Buku panduan mengajar khusus guru.</div>
+                            <div class="col-md-6"><strong>Buku Modul:</strong> LKS / modul latihan semesteran.</div>
+                            <div class="col-md-6"><strong>Ensiklopedia:</strong> Kumpulan pengetahuan tematik/berjilid.</div>
+                            <div class="col-md-6"><strong>Referensi:</strong> Kamus, atlas, almanak (rujukan cepat).</div>
+                            <div class="col-md-6"><strong>Fiksi:</strong> Cerita rekaan (novel, cerpen, dongeng).</div>
+                            <div class="col-md-6"><strong>Non-Fiksi:</strong> Buku literasi/pengayaan berbasis fakta &amp; wawasan.</div>
+                            <div class="col-md-6"><strong>Koleksi Umum:</strong> Campuran / di luar 7 kategori di atas.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Indikator Progres Antrean OCR -->
+                <div id="batchCoverProgressWrap" class="mb-3 d-none">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span id="batchCoverProgressText" class="fw-semibold text-primary">Memproses foto...</span>
+                        <span id="batchCoverProgressPct" class="text-muted">0%</span>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div id="batchCoverProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Toolbar Kapitalisasi & Tabel Pratinjau -->
+                <div id="batchCoverTableWrap" class="d-none">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <span class="small text-muted">
+                            Periksa hasil ekstraksi tiap sampul di bawah ini. <strong>No. Induk, Kode DDC, &amp; Sampul</strong> terpasang otomatis saat disimpan.
+                        </span>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Ubah Kapitalisasi">
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="upper" title="HURUF BESAR SEMUA">AA</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="lower" title="huruf kecil semua">aa</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="title" title="Huruf Besar Awal Kata">Aa</button>
+                            </div>
+                            <button type="button" id="btnClearBatchCover" class="btn btn-outline-danger btn-sm py-0 px-2">
+                                <i class="fa fa-trash-can me-1"></i> Bersihkan
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-responsive border rounded" style="max-height: 55vh; overflow: auto;">
+                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.8rem; min-width: 960px;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 58px;" class="text-center">Sampul</th>
+                                    <th style="min-width: 220px;">Judul Buku</th>
+                                    <th style="min-width: 155px;">Pengarang</th>
+                                    <th style="min-width: 155px;">Penerbit</th>
+                                    <th style="min-width: 130px;">Kategori</th>
+                                    <th style="width: 75px;">Tahun</th>
+                                    <th style="min-width: 120px;">ISBN</th>
+                                    <th style="width: 68px;">Eks</th>
+                                    <th style="width: 38px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchCoverBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="batchCoverEmptyHint" class="text-center text-muted small py-5 border rounded bg-body-tertiary">
+                    <i class="fa fa-images fa-2x mb-2 d-block opacity-50"></i>
+                    Pilih satu atau beberapa foto sampul buku di atas untuk mengekstrak Judul, Pengarang, dan Penerbit secara otomatis.
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 pt-3 border-top">
+                    <span class="small text-muted" id="batchCoverCountInfo">0 buku siap disimpan</span>
+                    <div class="d-flex gap-2">
+                        <a href="arsip_buku.php" class="btn btn-light border px-4">Batal</a>
+                        <button type="button" id="btnSaveBatchCover" class="btn btn-success px-4 fw-semibold" disabled>
+                            <i class="fa fa-save me-1"></i> Simpan Semua ke Katalog
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<?php else: ?>
 <main id="main" class="main-content">
     <nav class="top-navbar d-flex justify-content-between align-items-center">
         <div>
@@ -172,15 +502,15 @@ require_once 'partials/sidebar.php';
             <a href="cetak_label.php" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill px-3">
                 <i class="fa fa-tags me-1"></i> Cetak Label
             </a>
-            <button type="button" class="btn btn-sm btn-info text-white rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalAutoCover">
+            <a href="arsip_buku.php?view=auto_cover" class="btn btn-sm btn-info text-white rounded-pill px-3">
                 <i class="fa fa-wand-magic-sparkles me-1"></i> Auto-Sampul OCR
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalBatchCoverInput">
+            </a>
+            <a href="arsip_buku.php?view=batch_cover" class="btn btn-sm btn-outline-info rounded-pill px-3">
                 <i class="fa fa-images me-1"></i> Input Batch Sampul
-            </button>
-            <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalTambahManual">
+            </a>
+            <a href="arsip_buku.php?view=input_manual" class="btn btn-sm btn-primary rounded-pill px-3">
                 <i class="fa fa-plus-circle me-1"></i> Input Manual
-            </button>
+            </a>
         </div>
     </nav>
     <div class="container-fluid p-4">
@@ -395,84 +725,6 @@ require_once 'partials/sidebar.php';
     </div>
 </main>
 
-<!-- Modal Input Arsip Manual -->
-<div class="modal fade" id="modalTambahManual" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <form method="POST" enctype="multipart/form-data" class="modal-content">
-            <input type="hidden" name="add_manual" value="1">
-            <div class="modal-header">
-                <h5 class="modal-title fw-bold"><i class="fa fa-book-medical text-primary me-2"></i> Input Arsip Buku Manual</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">No. Induk / Inventaris <span class="text-danger">*</span></label>
-                        <input type="text" name="no_induk" class="form-control" placeholder="Contoh: 00412/PUST/2026" required>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">ISBN <span class="text-danger">*</span></label>
-                        <input type="text" name="isbn" class="form-control" placeholder="978-602-..." required>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold">Jenis Buku</label>
-                        <select name="category" class="form-select">
-                            <?php foreach (get_book_categories() as $catOpt): ?>
-                                <option value="<?= esc($catOpt); ?>"><?= esc($catOpt); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold">Judul Lengkap Buku <span class="text-danger">*</span></label>
-                        <input type="text" name="title" class="form-control" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Nama Pengarang</label>
-                        <input type="text" name="author" class="form-control">
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-semibold">Penerbit</label>
-                        <input type="text" name="publisher" class="form-control">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Tahun Terbit</label>
-                        <input type="text" name="publish_year" value="<?= date('Y'); ?>" class="form-control">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Kode DDC (e-DDC)</label>
-                        <input type="text" name="dewey_no" list="ddcList" class="form-control" placeholder="Ketik kode / subjek...">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Nomor Panggil</label>
-                        <input type="text" name="call_number" class="form-control" placeholder="510 BUD m">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-semibold">Jumlah Eksemplar</label>
-                        <input type="number" name="total_count" value="1" min="1" class="form-control">
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label small fw-semibold">Gambar Sampul Buku (Opsional)</label>
-                        <div class="d-flex align-items-center gap-3 p-2 border rounded">
-                            <img id="manualCoverPreview" src="" alt="Preview Sampul" class="rounded border d-none" style="height: 76px; width: 58px; object-fit: cover;">
-                            <div id="manualCoverPlaceholder" class="rounded border bg-light d-flex align-items-center justify-content-center text-muted small" style="height: 76px; width: 58px; flex-shrink: 0;">
-                                <i class="fa fa-image"></i>
-                            </div>
-                            <div class="flex-grow-1">
-                                <input type="file" name="cover_image" id="manualCoverInput" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
-                                <div class="form-text small">Format JPG, PNG, atau WEBP (maks. 5 MB).</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
-                <button type="submit" class="btn btn-primary px-4">Simpan Koleksi</button>
-            </div>
-        </form>
-    </div>
-</div>
-
 <!-- Modal Import Massal Buku dari Excel (.xlsx) -->
 <div class="modal fade" id="modalImportExcelBuku" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -676,76 +928,7 @@ require_once 'partials/sidebar.php';
     <?php endforeach; ?>
 <?php endif; ?>
 
-<div class="modal fade" id="modalAutoCover" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h6 class="modal-title fw-bold">
-                    <i class="fa fa-wand-magic-sparkles text-info me-2"></i> Pencocokan Otomatis Sampul Buku (OCR + Levenshtein)
-                </h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div id="autoCoverAlert" class="alert py-2 small d-none mb-3"></div>
-                <div class="row g-3">
-                    <div class="col-md-4 text-center">
-                        <div class="border rounded p-2 mb-2 d-flex align-items-center justify-content-center bg-light" style="height: 220px; overflow: hidden;">
-                            <img id="autoCoverPreview" src="" alt="Preview Sampul" class="img-fluid rounded d-none" style="max-height: 205px; object-fit: contain;">
-                            <div id="autoCoverEmpty" class="text-muted small">
-                                <i class="fa fa-camera fa-2x mb-2 d-block opacity-50"></i>
-                                Pilih / foto sampul depan buku
-                            </div>
-                        </div>
-                        <label for="autoCoverFile" class="btn btn-primary btn-sm w-100 mb-1">
-                            <i class="fa fa-upload me-1"></i> Pilih / Foto Sampul
-                        </label>
-                        <input type="file" id="autoCoverFile" accept="image/jpeg,image/png,image/webp" capture="environment" class="d-none">
-                        <div class="small text-muted">Otomatis membaca judul & mencari buku paling mirip</div>
-                    </div>
-
-                    <div class="col-md-8">
-                        <div id="autoCoverLoading" class="text-center py-5 d-none">
-                            <div class="spinner-border text-primary spinner-border-sm mb-2"></div>
-                            <div class="small fw-semibold">Membaca judul sampul & menghitung kemiripan...</div>
-                        </div>
-
-                        <div id="autoCoverResultWrap" class="d-none">
-                            <div class="small text-muted mb-2 p-2 border rounded">
-                                <strong>Teks Terbaca di Sampul:</strong>
-                                <span id="autoCoverOcrText"></span>
-                            </div>
-
-                            <label class="form-label small fw-bold mb-1">Rekomendasi Buku Paling Mirip (Pilih 1):</label>
-                            <div id="autoCoverList" class="list-group mb-3"></div>
-
-                            <div class="border-top pt-2">
-                                <label class="form-label small text-muted mb-1">Atau pilih manual dari semua buku jika belum cocok:</label>
-                                <select id="autoCoverManualSelect" class="form-select form-select-sm">
-                                    <option value="">-- Gunakan pilihan rekomendasi di atas --</option>
-                                    <?php foreach ($result as $optBook): ?>
-                                        <option value="<?= (int)$optBook['id']; ?>">
-                                            [<?= htmlspecialchars($optBook['no_induk']); ?>] <?= htmlspecialchars($optBook['title']); ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div id="autoCoverIdleHint" class="text-muted small py-5 text-center">
-                            Unggah foto sampul buku di sebelah kiri untuk melihat rekomendasi judul buku yang cocok secara otomatis.
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
-                <button type="button" id="btnAssignAutoCover" class="btn btn-success btn-sm px-4 fw-semibold" disabled>
-                    <i class="fa fa-check me-1"></i> Pasang Sampul ke Buku Terpilih
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
+<?php endif; ?>
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -888,139 +1071,6 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
-<!-- Modal Input Batch Buku dari Foto Sampul (Literasi / Pengayaan) -->
-<div class="modal fade" id="modalBatchCoverInput" tabindex="-1" data-bs-focus="false" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h6 class="modal-title fw-bold">
-                    <i class="fa fa-images text-info me-2"></i> Input Batch Buku dari Foto Sampul (OCR + Levenshtein)
-                </h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div id="batchCoverAlert" class="alert py-2 small d-none mb-3"></div>
-
-                <!-- Area Upload & Ketentuan Default Bersama -->
-                <div class="row g-2 align-items-end p-2 border rounded bg-body-tertiary mb-3">
-                    <div class="col-md-4">
-                        <label class="form-label small fw-semibold mb-1">Pilih Foto Sampul (Bisa Banyak Sekaligus)</label>
-                        <input type="file" id="batchCoverFiles" class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp" multiple>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <label class="form-label small fw-semibold mb-0">Kategori Default</label>
-                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#batchCategoryGuide" role="button" aria-expanded="false" title="Lihat panduan perbedaan kategori buku">
-                                <i class="fa fa-circle-question"></i> Panduan
-                            </a>
-                        </div>
-                        <select id="batchCoverDefaultCat" class="form-select form-select-sm">
-                            <?php foreach (get_book_categories() as $catOpt): ?>
-                                <option value="<?= esc($catOpt); ?>" <?= $catOpt === 'Koleksi Umum' ? 'selected' : ''; ?>><?= esc($catOpt); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-2 col-6">
-                        <label class="form-label small fw-semibold mb-1">Tahun Default</label>
-                        <input type="text" id="batchCoverDefaultYear" class="form-control form-control-sm" value="<?= date('Y'); ?>">
-                    </div>
-                    <div class="col-md-1 col-6">
-                        <label class="form-label small fw-semibold mb-1">Eks</label>
-                        <input type="number" id="batchCoverDefaultStok" class="form-control form-control-sm" value="1" min="1">
-                    </div>
-                    <div class="col-md-2 d-grid">
-                        <button type="button" id="btnApplyCoverDefaults" class="btn btn-outline-primary btn-sm" title="Terapkan Kategori, Tahun, & Jumlah Eksemplar ke seluruh baris di tabel">
-                            <i class="fa fa-check-double me-1"></i> Terapkan Semua
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Panduan Ringkas Kategori (Bisa Dilipat) -->
-                <div class="collapse mb-3" id="batchCategoryGuide">
-                    <div class="p-2 px-3 border rounded bg-body-tertiary small" style="font-size: 0.78rem;">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <strong class="text-primary"><i class="fa fa-book-open me-1"></i> Panduan Singkat Kategori Buku</strong>
-                            <button type="button" class="btn-close" style="font-size: 0.6rem;" data-bs-toggle="collapse" data-bs-target="#batchCategoryGuide" aria-label="Tutup"></button>
-                        </div>
-                        <div class="row g-1">
-                            <div class="col-md-6"><strong>Buku Paket:</strong> Buku teks pelajaran wajib siswa.</div>
-                            <div class="col-md-6"><strong>Buku Guru:</strong> Buku panduan mengajar khusus guru.</div>
-                            <div class="col-md-6"><strong>Buku Modul:</strong> LKS / modul latihan semesteran.</div>
-                            <div class="col-md-6"><strong>Ensiklopedia:</strong> Kumpulan pengetahuan tematik/berjilid.</div>
-                            <div class="col-md-6"><strong>Referensi:</strong> Kamus, atlas, almanak (rujukan cepat).</div>
-                            <div class="col-md-6"><strong>Fiksi:</strong> Cerita rekaan (novel, cerpen, dongeng).</div>
-                            <div class="col-md-6"><strong>Non-Fiksi:</strong> Buku literasi/pengayaan berbasis fakta &amp; wawasan.</div>
-                            <div class="col-md-6"><strong>Koleksi Umum:</strong> Campuran / di luar 7 kategori di atas.</div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Indikator Progres Antrean OCR -->
-                <div id="batchCoverProgressWrap" class="mb-3 d-none">
-                    <div class="d-flex justify-content-between small mb-1">
-                        <span id="batchCoverProgressText" class="fw-semibold text-primary">Memproses foto...</span>
-                        <span id="batchCoverProgressPct" class="text-muted">0%</span>
-                    </div>
-                    <div class="progress" style="height: 6px;">
-                        <div id="batchCoverProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%;"></div>
-                    </div>
-                </div>
-
-                <!-- Toolbar Kapitalisasi & Tabel Pratinjau -->
-                <div id="batchCoverTableWrap" class="d-none">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                        <span class="small text-muted">
-                            Periksa hasil ekstraksi tiap sampul di bawah ini. <strong>No. Induk, Kode DDC, &amp; Sampul</strong> terpasang otomatis saat disimpan.
-                        </span>
-                        <div class="d-flex align-items-center gap-2">
-                            <div class="btn-group btn-group-sm" role="group" aria-label="Ubah Kapitalisasi">
-                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="upper" title="HURUF BESAR SEMUA">AA</button>
-                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="lower" title="huruf kecil semua">aa</button>
-                                <button type="button" class="btn btn-outline-secondary py-0 px-2 btn-bc-case" data-case="title" title="Huruf Besar Awal Kata">Aa</button>
-                            </div>
-                            <button type="button" id="btnClearBatchCover" class="btn btn-outline-danger btn-sm py-0 px-2">
-                                <i class="fa fa-trash-can me-1"></i> Bersihkan
-                            </button>
-                        </div>
-                    </div>
-                    <div class="table-responsive border rounded" style="max-height: 380px; overflow: auto;">
-                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.8rem; min-width: 960px;">
-                            <thead class="table-light sticky-top">
-                                <tr>
-                                    <th style="width: 58px;" class="text-center">Sampul</th>
-                                    <th style="min-width: 220px;">Judul Buku</th>
-                                    <th style="min-width: 155px;">Pengarang</th>
-                                    <th style="min-width: 155px;">Penerbit</th>
-                                    <th style="min-width: 130px;">Kategori</th>
-                                    <th style="width: 75px;">Tahun</th>
-                                    <th style="min-width: 120px;">ISBN</th>
-                                    <th style="width: 68px;">Eks</th>
-                                    <th style="width: 38px;"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="batchCoverBody"></tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <div id="batchCoverEmptyHint" class="text-center text-muted small py-5 border rounded">
-                    <i class="fa fa-images fa-2x mb-2 d-block opacity-50"></i>
-                    Pilih satu atau beberapa foto sampul buku di atas untuk mengekstrak Judul, Pengarang, dan Penerbit secara otomatis.
-                </div>
-            </div>
-            <div class="modal-footer justify-content-between">
-                <span class="small text-muted" id="batchCoverCountInfo">0 buku siap disimpan</span>
-                <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
-                    <button type="button" id="btnSaveBatchCover" class="btn btn-success btn-sm px-4 fw-semibold" disabled>
-                        <i class="fa fa-save me-1"></i> Simpan Semua ke Katalog
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
 <!-- Pop-up Lightbox Pratinjau Sampul + Zoom & Seleksi Teks OCR -->
 <style>
   .lb-ocr-box {
@@ -1066,6 +1116,30 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   .lb-suggest-item.active .lb-suggest-hint {
     color: rgba(255, 255, 255, 0.85) !important;
+  }
+  .lb-suggest-del {
+    border: 0;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    padding: 0 4px;
+    line-height: 1.2;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    opacity: 0.65;
+    transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+  }
+  .lb-suggest-del:hover {
+    opacity: 1;
+    background-color: rgba(220, 53, 69, 0.14);
+    color: #dc3545;
+  }
+  .lb-suggest-item.active .lb-suggest-del {
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .lb-suggest-item.active .lb-suggest-del:hover {
+    background-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
   }
   .lb-modal-card {
     width: min(940px, 95vw);
@@ -1137,6 +1211,16 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   #lbScrollWrap.can-pan { cursor: grab; }
   #lbScrollWrap.is-panning { cursor: grabbing; user-select: none; }
+  #lbImgStage.can-select { cursor: crosshair; }
+  .lb-drag-marquee {
+    position: absolute;
+    border: 1.5px dashed #2563eb;
+    background: rgba(59, 130, 246, 0.22);
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 8;
+    display: none;
+  }
 </style>
 <?php
 $lbSuggestItems = [];
@@ -1175,6 +1259,9 @@ try {
                     <button type="button" id="btnLbZoomReset" class="btn btn-outline-secondary py-0 px-2 fw-semibold" style="min-width: 50px; font-size: 0.74rem;">100%</button>
                     <button type="button" id="btnLbZoomIn" class="btn btn-outline-secondary py-0 px-2" title="Perbesar"><i class="fa fa-magnifying-glass-plus"></i></button>
                 </div>
+                <button type="button" id="btnLbRotateBoxes" class="btn btn-sm btn-outline-secondary py-0 px-2 d-none" title="Putar Orientasi Kotak OCR 90° jika tidak sejajar">
+                    <i class="fa fa-rotate-right"></i>
+                </button>
                 <button type="button" id="btnLbToggleBoxes" class="btn btn-sm btn-outline-primary py-0 px-2 d-none active" title="Tampilkan / Sembunyikan Kotak Teks OCR">
                     <i class="fa fa-vector-square"></i>
                 </button>
@@ -1193,8 +1280,9 @@ try {
 
             <div id="lbScrollWrap" class="text-center overflow-auto p-3" style="max-height: 62vh;">
                 <div id="lbImgStage" class="position-relative d-inline-block text-start shadow-sm rounded">
-                    <img id="batchCoverLightboxImg" src="" alt="Pratinjau Sampul Besar" class="rounded d-block" style="height: 56vh; width: auto; max-width: none; user-select: none;">
+                    <img id="batchCoverLightboxImg" src="" alt="Pratinjau Sampul Besar" draggable="false" class="rounded d-block" style="height: 56vh; width: auto; max-width: none; user-select: none;">
                     <div id="batchCoverOcrLayer" class="position-absolute top-0 start-0 w-100 h-100"></div>
+                    <div id="lbDragMarquee" class="lb-drag-marquee"></div>
                 </div>
             </div>
         </div>
@@ -1231,6 +1319,9 @@ try {
                     <div class="input-group input-group-sm">
                         <span id="lbTargetBadge" class="input-group-text fw-semibold text-primary bg-primary bg-opacity-10 border-primary border-opacity-25">Pengarang</span>
                         <input type="text" id="lbSelectedTextInput" class="form-control form-control-sm" autocomplete="off" placeholder="Klik kata di sampul atau ketik, lalu Enter...">
+                        <button type="button" class="btn btn-outline-secondary px-2 btn-lb-case" data-case="upper" title="HURUF BESAR SEMUA (UPPERCASE)">AA</button>
+                        <button type="button" class="btn btn-outline-secondary px-2 btn-lb-case" data-case="lower" title="huruf kecil semua (lowercase)">aa</button>
+                        <button type="button" class="btn btn-outline-secondary px-2 btn-lb-case" data-case="title" title="Huruf Besar Awal Kata (Proper Case)">Aa</button>
                         <button type="button" id="btnLbApplyTarget" class="btn btn-primary px-2" title="Isi ke target aktif (Enter)"><i class="fa fa-turn-down fa-rotate-90"></i></button>
                         <button type="button" id="btnLbClearSel" class="btn btn-outline-secondary" title="Bersihkan"><i class="fa fa-eraser"></i></button>
                         <button type="button" id="btnLbCopySel" class="btn btn-outline-secondary" title="Salin"><i class="fa fa-copy"></i></button>
@@ -1259,11 +1350,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const btnSave      = document.getElementById('btnSaveBatchCover');
     const btnClear     = document.getElementById('btnClearBatchCover');
     const countInfo    = document.getElementById('batchCoverCountInfo');
-    if (!filesInput) return;
 
-    const categoryOptionsHtml = Array.from(defCat.options)
-        .map(o => `<option value="${o.value.replace(/"/g, '&quot;')}">${o.textContent}</option>`)
-        .join('');
+    const categoryOptionsHtml = defCat
+        ? Array.from(defCat.options)
+            .map(o => `<option value="${o.value.replace(/"/g, '&quot;')}">${o.textContent}</option>`)
+            .join('')
+        : '';
 
     function escBc(s) {
         return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -1354,14 +1446,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const lbSuggestBox = document.getElementById('lbSuggestBox');
     const LB_SUGGEST_STORAGE_KEY = 'aksara_lb_suggest_pool';
+    const LB_SUGGEST_HIDDEN_KEY  = 'aksara_lb_suggest_hidden';
     const lbDbSuggestItems = <?php echo json_encode($lbSuggestItems, JSON_UNESCAPED_UNICODE); ?>;
     let lbLocalSuggestItems = [];
+    let lbHiddenSuggestSet = new Set();
     try {
         const savedRaw = localStorage.getItem(LB_SUGGEST_STORAGE_KEY);
         const parsed = savedRaw ? JSON.parse(savedRaw) : [];
         if (Array.isArray(parsed)) lbLocalSuggestItems = parsed;
+
+        const hiddenRaw = localStorage.getItem(LB_SUGGEST_HIDDEN_KEY);
+        const parsedHidden = hiddenRaw ? JSON.parse(hiddenRaw) : [];
+        if (Array.isArray(parsedHidden)) {
+            parsedHidden.forEach(w => lbHiddenSuggestSet.add(String(w).toLowerCase()));
+        }
     } catch (e) {
         lbLocalSuggestItems = [];
+        lbHiddenSuggestSet = new Set();
     }
 
     const lbSuggestPool = [];
@@ -1370,7 +1471,7 @@ document.addEventListener('DOMContentLoaded', function () {
         [...lbLocalSuggestItems, ...lbDbSuggestItems].forEach(it => {
             const clean = String(it || '').trim().replace(/\s+/g, ' ');
             const low = clean.toLowerCase();
-            if (clean.length >= 3 && clean !== '-' && !seen.has(low)) {
+            if (clean.length >= 3 && clean !== '-' && !seen.has(low) && !lbHiddenSuggestSet.has(low)) {
                 seen.add(low);
                 lbSuggestPool.push(clean);
             }
@@ -1380,10 +1481,37 @@ document.addEventListener('DOMContentLoaded', function () {
     let lbSuggestMatches = [];
     let lbSuggestActiveIdx = -1;
 
+    function saveLbHiddenSuggest() {
+        try {
+            localStorage.setItem(LB_SUGGEST_HIDDEN_KEY, JSON.stringify(Array.from(lbHiddenSuggestSet)));
+        } catch (e) {}
+    }
+
+    function removeFromLbSuggestPool(val) {
+        const low = String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (!low) return;
+
+        for (let i = lbSuggestPool.length - 1; i >= 0; i--) {
+            if (lbSuggestPool[i].toLowerCase() === low) lbSuggestPool.splice(i, 1);
+        }
+        lbLocalSuggestItems = lbLocalSuggestItems.filter(item => String(item).trim().replace(/\s+/g, ' ').toLowerCase() !== low);
+        try {
+            localStorage.setItem(LB_SUGGEST_STORAGE_KEY, JSON.stringify(lbLocalSuggestItems));
+        } catch (e) {}
+
+        lbHiddenSuggestSet.add(low);
+        saveLbHiddenSuggest();
+        renderLbSuggest(lbSelectedInput?.value || '');
+    }
+
     function addToLbSuggestPool(val) {
         const clean = String(val || '').trim().replace(/\s+/g, ' ');
         if (clean.length < 3 || clean === '-') return;
         const low = clean.toLowerCase();
+        if (lbHiddenSuggestSet.has(low)) {
+            lbHiddenSuggestSet.delete(low);
+            saveLbHiddenSuggest();
+        }
         if (!lbSuggestPool.some(item => item.toLowerCase() === low)) {
             lbSuggestPool.unshift(clean);
         }
@@ -1438,12 +1566,30 @@ document.addEventListener('DOMContentLoaded', function () {
             const spanTxt = document.createElement('span');
             spanTxt.className = 'text-truncate';
             spanTxt.textContent = text;
+            const rightWrap = document.createElement('span');
+            rightWrap.className = 'd-flex align-items-center gap-1 flex-shrink-0';
+
             const spanHint = document.createElement('span');
-            spanHint.className = 'lb-suggest-hint small text-muted flex-shrink-0';
+            spanHint.className = 'lb-suggest-hint small text-muted';
             spanHint.style.fontSize = '0.7rem';
             spanHint.textContent = idx === 0 ? 'Tab' : '';
+
+            const btnDel = document.createElement('button');
+            btnDel.type = 'button';
+            btnDel.className = 'lb-suggest-del';
+            btnDel.title = 'Hapus dari daftar saran autofill';
+            btnDel.innerHTML = '<i class="fa fa-xmark"></i>';
+            btnDel.addEventListener('mousedown', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                removeFromLbSuggestPool(text);
+            });
+
+            rightWrap.appendChild(spanHint);
+            rightWrap.appendChild(btnDel);
+
             row.appendChild(spanTxt);
-            row.appendChild(spanHint);
+            row.appendChild(rightWrap);
 
             row.addEventListener('mousedown', function (ev) {
                 ev.preventDefault();
@@ -1629,8 +1775,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const hasBoxes = boxes.length > 0;
         renderLbOcrBoxes(boxes);
         lbOcrLayer.classList.toggle('d-none', !hasBoxes);
+        document.getElementById('lbImgStage')?.classList.toggle('can-select', hasBoxes);
         btnLbToggleBoxes.classList.toggle('d-none', !hasBoxes);
         btnLbToggleBoxes.classList.toggle('active', hasBoxes);
+        document.getElementById('btnLbRotateBoxes')?.classList.toggle('d-none', !hasBoxes);
         lbActionBar.classList.toggle('d-none', !rowEl);
         btnLbPrev.classList.toggle('d-none', !rowEl);
         btnLbNext.classList.toggle('d-none', !rowEl);
@@ -1672,34 +1820,78 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    btnLbZoomIn?.addEventListener('click', () => { lbZoom = Math.min(3.0, +(lbZoom + 0.25).toFixed(2)); applyLbZoom(); });
-    btnLbZoomOut?.addEventListener('click', () => { lbZoom = Math.max(0.75, +(lbZoom - 0.25).toFixed(2)); applyLbZoom(); });
-    btnLbZoomReset?.addEventListener('click', () => { lbZoom = 1.0; applyLbZoom(); });
+    btnLbZoomIn?.addEventListener('click', () => { lbZoom = Math.min(3.0, +(lbZoom + 0.5).toFixed(2)); applyLbZoom(); });
+    btnLbZoomOut?.addEventListener('click', () => { lbZoom = Math.max(1.0, +(lbZoom - 0.5).toFixed(2)); applyLbZoom(); });
+    btnLbZoomReset?.addEventListener('click', () => { lbZoom = (lbZoom < 3.0) ? 3.0 : 1.0; applyLbZoom(); });
 
-    // Zoom In / Zoom Out menggunakan Scroll Mouse di area gambar
+    // Scroll biasa = geser atas/bawah/kiri/kanan; Pinch-to-zoom touchpad (ctrlKey) = zoom
     lbScrollWrap?.addEventListener('wheel', function (e) {
-        if (lightboxEl.classList.contains('d-none')) return;
+        if (lightboxEl.classList.contains('d-none') || !e.ctrlKey) return;
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.15 : -0.15;
-        const nextZoom = Math.min(3.0, Math.max(0.75, +(lbZoom + delta).toFixed(2)));
+        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        const nextZoom = Math.min(3.0, Math.max(1.0, +(lbZoom + delta).toFixed(2)));
         if (nextZoom !== lbZoom) {
             lbZoom = nextZoom;
             applyLbZoom();
         }
     }, { passive: false });
 
-    // Geser gambar (Drag-to-Pan) saat posisi Zoom > 100%
+    // Drag-Box Seleksi Teks OCR (klik kiri tarik di atas gambar) + Pan (Shift+Drag / Klik Tengah / saat kotak OCR mati)
+    const lbImgStage    = document.getElementById('lbImgStage');
+    const lbDragMarquee = document.getElementById('lbDragMarquee');
+    let lbSelecting = false, lbDidSelectDrag = false, lbSelStartX = 0, lbSelStartY = 0;
     let lbPanning = false, lbDidPan = false, lbPanStartX = 0, lbPanStartY = 0, lbPanScrollL = 0, lbPanScrollT = 0;
+
     lbScrollWrap?.addEventListener('mousedown', function (e) {
-        if (e.button !== 0 || lbZoom <= 1.0) return;
-        lbPanning = true;
-        lbDidPan = false;
-        lbPanStartX = e.clientX;
-        lbPanStartY = e.clientY;
-        lbPanScrollL = lbScrollWrap.scrollLeft;
-        lbPanScrollT = lbScrollWrap.scrollTop;
+        if (lightboxEl.classList.contains('d-none')) return;
+
+        const ocrVisible = lbOcrLayer && !lbOcrLayer.classList.contains('d-none') && lbOcrLayer.children.length > 0;
+        const clickedInStage = lbImgStage && lbImgStage.contains(e.target);
+
+        // Mode Drag-Box Seleksi Teks (Klik kiri normal di area gambar saat kotak OCR aktif)
+        if (e.button === 0 && !e.shiftKey && ocrVisible && clickedInStage) {
+            e.preventDefault();
+            const rect = lbImgStage.getBoundingClientRect();
+            lbSelecting = true;
+            lbDidSelectDrag = false;
+            lbSelStartX = e.clientX - rect.left;
+            lbSelStartY = e.clientY - rect.top;
+            return;
+        }
+
+        // Mode Geser Gambar / Pan (Shift + Klik Kiri, Klik Tengah, atau saat kotak OCR dimatikan)
+        if ((e.button === 1 || (e.button === 0 && (e.shiftKey || !ocrVisible || !clickedInStage))) && lbZoom > 1.0) {
+            if (e.button === 1) e.preventDefault();
+            lbPanning = true;
+            lbDidPan = false;
+            lbPanStartX = e.clientX;
+            lbPanStartY = e.clientY;
+            lbPanScrollL = lbScrollWrap.scrollLeft;
+            lbPanScrollT = lbScrollWrap.scrollTop;
+        }
     });
+
     window.addEventListener('mousemove', function (e) {
+        if (lbSelecting && lbImgStage && lbDragMarquee) {
+            const rect = lbImgStage.getBoundingClientRect();
+            const curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+            const curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+            const dx = curX - lbSelStartX;
+            const dy = curY - lbSelStartY;
+
+            if (!lbDidSelectDrag && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+                lbDidSelectDrag = true;
+                lbDragMarquee.style.display = 'block';
+            }
+            if (lbDidSelectDrag) {
+                lbDragMarquee.style.left   = Math.min(lbSelStartX, curX) + 'px';
+                lbDragMarquee.style.top    = Math.min(lbSelStartY, curY) + 'px';
+                lbDragMarquee.style.width  = Math.abs(dx) + 'px';
+                lbDragMarquee.style.height = Math.abs(dy) + 'px';
+            }
+            return;
+        }
+
         if (!lbPanning || !lbScrollWrap) return;
         const dx = e.clientX - lbPanStartX;
         const dy = e.clientY - lbPanStartY;
@@ -1712,14 +1904,60 @@ document.addEventListener('DOMContentLoaded', function () {
             lbScrollWrap.scrollTop = lbPanScrollT - dy;
         }
     });
-    window.addEventListener('mouseup', function () {
+
+    window.addEventListener('mouseup', function (e) {
+        if (lbSelecting) {
+            lbSelecting = false;
+            if (lbDidSelectDrag && lbDragMarquee && lbActiveRow) {
+                const selRect = lbDragMarquee.getBoundingClientRect();
+                lbDragMarquee.style.display = 'none';
+
+                const boxesData = Array.isArray(lbActiveRow._ocrBoxes) ? lbActiveRow._ocrBoxes : [];
+                const matched = [];
+                lbOcrLayer.querySelectorAll('.lb-ocr-box').forEach(boxEl => {
+                    const r = boxEl.getBoundingClientRect();
+                    const intersects = !(r.right < selRect.left || r.left > selRect.right || r.bottom < selRect.top || r.top > selRect.bottom);
+                    if (intersects) {
+                        const idx = parseInt(boxEl.dataset.idx, 10);
+                        const meta = boxesData[idx] || { x: 0, y: 0, h: 1, text: boxEl.title || '' };
+                        matched.push({ idx, el: boxEl, text: meta.text, x: meta.x, y: meta.y, h: meta.h });
+                    }
+                });
+
+                if (matched.length > 0) {
+                    // Urutkan sesuai urutan baca (baris atas ke bawah, lalu kiri ke kanan)
+                    matched.sort((a, b) => {
+                        const lineTol = Math.max(a.h, b.h) * 0.6;
+                        if (Math.abs(a.y - b.y) <= lineTol) return a.x - b.x;
+                        return a.y - b.y;
+                    });
+
+                    if (!e.ctrlKey) clearLbSelection();
+                    matched.forEach(item => {
+                        if (!lbSelectedWords.some(w => w.idx === item.idx)) {
+                            lbSelectedWords.push({ idx: item.idx, text: item.text });
+                            item.el.classList.add('selected');
+                        }
+                    });
+                    lbSelectedInput.value = lbSelectedWords.map(w => w.text).join(' ');
+                    lbManualEdited = false;
+                    lbSelectedInput.focus();
+                }
+                setTimeout(() => { lbDidSelectDrag = false; }, 0);
+            } else if (lbDragMarquee) {
+                lbDragMarquee.style.display = 'none';
+            }
+            return;
+        }
+
         if (!lbPanning) return;
         lbPanning = false;
         lbScrollWrap?.classList.remove('is-panning');
         if (lbDidPan) setTimeout(() => { lbDidPan = false; }, 0);
     });
+
     lbScrollWrap?.addEventListener('click', function (e) {
-        if (lbDidPan) {
+        if (lbDidPan || lbDidSelectDrag) {
             e.preventDefault();
             e.stopPropagation();
         }
@@ -1727,6 +1965,18 @@ document.addEventListener('DOMContentLoaded', function () {
     btnLbToggleBoxes?.addEventListener('click', function () {
         const hidden = lbOcrLayer.classList.toggle('d-none');
         this.classList.toggle('active', !hidden);
+        document.getElementById('lbImgStage')?.classList.toggle('can-select', !hidden);
+    });
+    document.getElementById('btnLbRotateBoxes')?.addEventListener('click', function () {
+        if (!lbActiveRow || !Array.isArray(lbActiveRow._ocrBoxes) || !lbActiveRow._ocrBoxes.length) return;
+        lbActiveRow._ocrBoxes = lbActiveRow._ocrBoxes.map(b => ({
+            text: b.text,
+            x: +(100 - b.y - b.h).toFixed(2),
+            y: +b.x.toFixed(2),
+            w: +b.h.toFixed(2),
+            h: +b.w.toFixed(2)
+        }));
+        renderLbOcrBoxes(lbActiveRow._ocrBoxes);
     });
     btnLbClearSel?.addEventListener('click', clearLbSelection);
     btnLbCopySel?.addEventListener('click', function () {
@@ -1736,6 +1986,29 @@ document.addEventListener('DOMContentLoaded', function () {
         const oldHtml = this.innerHTML;
         this.innerHTML = '<i class="fa fa-check text-success"></i>';
         setTimeout(() => { this.innerHTML = oldHtml; }, 900);
+    });
+
+    document.querySelectorAll('.btn-lb-case').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const mode = this.dataset.case;
+            const convertCase = (s) => {
+                if (mode === 'upper') return s.toUpperCase();
+                if (mode === 'lower') return s.toLowerCase();
+                return s.toLowerCase().replace(/(^|[\s(\["'\/.-])([a-z\u00C0-\u024F])/g, (_, sep, ch) => sep + ch.toUpperCase());
+            };
+
+            if (lbSelectedInput && lbSelectedInput.value.trim() !== '') {
+                lbSelectedInput.value = convertCase(lbSelectedInput.value);
+                lbManualEdited = true;
+                lbSelectedInput.focus();
+            } else if (lbActiveRow) {
+                const targetInput = lbActiveRow.querySelector(lbActiveTarget);
+                if (targetInput && targetInput.value && targetInput.value !== '-') {
+                    targetInput.value = convertCase(targetInput.value);
+                    syncLbMetaPreview();
+                }
+            }
+        });
     });
 
     document.querySelectorAll('.btn-lb-assign').forEach(btn => {
@@ -1807,6 +2080,8 @@ document.addEventListener('DOMContentLoaded', function () {
             closeCoverLightbox();
         }
     }, true);
+
+    if (!filesInput) return;
 
     filesInput.addEventListener('change', async function () {
         const files = Array.from(this.files || []);

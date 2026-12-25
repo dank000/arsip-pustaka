@@ -169,6 +169,34 @@ $suggestDictsByField = [
     'pengarang' => array_values($dictBuckets['pengarang'])
 ];
 
+// Daftar saran kata permanen (Autocomplete) dari riwayat katalog archives + master_dictionary
+$ocrAcPools = ['pengarang' => [], 'penerbit' => []];
+try {
+    $acPdo = db();
+    $arcAuthors = $acPdo->query("SELECT DISTINCT TRIM(author) FROM archives WHERE author IS NOT NULL AND TRIM(author) NOT IN ('', '-') ORDER BY author ASC LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+    $arcPubs    = $acPdo->query("SELECT DISTINCT TRIM(publisher) FROM archives WHERE publisher IS NOT NULL AND TRIM(publisher) NOT IN ('', '-') ORDER BY publisher ASC LIMIT 1000")->fetchAll(PDO::FETCH_COLUMN);
+    $dictAuth   = $acPdo->query("SELECT DISTINCT TRIM(word) FROM master_dictionary WHERE field_type = 'pengarang' AND CHAR_LENGTH(TRIM(word)) >= 3 ORDER BY word ASC LIMIT 500")->fetchAll(PDO::FETCH_COLUMN);
+    $dictPub    = $acPdo->query("SELECT DISTINCT TRIM(word) FROM master_dictionary WHERE field_type = 'penerbit' AND CHAR_LENGTH(TRIM(word)) >= 3 ORDER BY word ASC LIMIT 500")->fetchAll(PDO::FETCH_COLUMN);
+
+    $dedupPool = function (array $list): array {
+        $out = [];
+        $seen = [];
+        foreach ($list as $it) {
+            $clean = trim(preg_replace('/\s+/', ' ', (string)$it));
+            $k = mb_strtolower($clean, 'UTF-8');
+            if ($clean !== '' && $clean !== '-' && !isset($seen[$k])) {
+                $seen[$k] = true;
+                $out[] = $clean;
+            }
+        }
+        return $out;
+    };
+    $ocrAcPools['pengarang'] = $dedupPool(array_merge($arcAuthors, $dictAuth));
+    $ocrAcPools['penerbit']  = $dedupPool(array_merge($arcPubs, $dictPub));
+} catch (Throwable $e) {
+    $ocrAcPools = ['pengarang' => [], 'penerbit' => []];
+}
+
 $pageTitle = 'Scan OCR & Levenshtein - Perpustakaan Aksara';
 $active = 'scan_ocr';
 include __DIR__ . '/partials/header.php';
@@ -257,6 +285,28 @@ include __DIR__ . '/partials/sidebar.php';
                 pointer-events: none; z-index: 5; display: none;
               }
               .ocr-overlay-layer.hide-boxes .ocr-word-box:not(.selected):not(.used) { background: transparent; border-color: transparent; }
+              .ocr-lens-viewport.is-panning, .ocr-lens-viewport.is-panning .ocr-overlay-layer { cursor: grabbing !important; user-select: none; }
+              .ocr-ac-box {
+                position: absolute;
+                bottom: calc(100% + 4px);
+                left: 0;
+                right: 0;
+                z-index: 1055;
+                max-height: 185px;
+                overflow-y: auto;
+                font-size: 0.8rem;
+              }
+              .ocr-ac-item {
+                padding: 5px 10px;
+                cursor: pointer;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+              }
+              .ocr-ac-item:hover { background-color: var(--bs-tertiary-bg); }
+              .ocr-ac-item.active { background-color: var(--bs-primary); color: #fff; }
+              .ocr-ac-item.active .ocr-ac-hint { color: rgba(255, 255, 255, 0.85) !important; }
             </style>
 
             <!-- Kontrol Zoom & Highlight Mode Lens -->
@@ -416,7 +466,10 @@ include __DIR__ . '/partials/sidebar.php';
                           <i class="fa fa-clone"></i>
                         </button>
                       </div>
-                      <input type="text" name="pengarang" id="input_pengarang" spellcheck="false" class="form-control form-control-sm">
+                      <div class="position-relative">
+                        <div id="ac_pengarang" class="ocr-ac-box d-none bg-body border rounded-3 shadow py-1"></div>
+                        <input type="text" name="pengarang" id="input_pengarang" autocomplete="off" spellcheck="false" class="form-control form-control-sm">
+                      </div>
                       <div id="suggest_pengarang" class="d-none mt-1 p-1 px-2 border rounded bg-body-tertiary small" style="font-size:0.75rem;"></div>
                     </div>
                     <div class="col-sm-6">
@@ -426,7 +479,10 @@ include __DIR__ . '/partials/sidebar.php';
                           <i class="fa fa-clone"></i>
                         </button>
                       </div>
-                      <input type="text" name="penerbit" id="input_penerbit" spellcheck="true" class="form-control form-control-sm">
+                      <div class="position-relative">
+                        <div id="ac_penerbit" class="ocr-ac-box d-none bg-body border rounded-3 shadow py-1"></div>
+                        <input type="text" name="penerbit" id="input_penerbit" autocomplete="off" spellcheck="true" class="form-control form-control-sm">
+                      </div>
                       <div id="suggest_penerbit" class="d-none mt-1 p-1 px-2 border rounded bg-body-tertiary small" style="font-size:0.75rem;"></div>
                     </div>
                     <div class="col-sm-6">
@@ -631,6 +687,7 @@ toggleSimBox();
 
 // Kontrol Zoom & Overlay Mode Lens
 let currentZoom = 100;
+const lensViewport = document.getElementById('ocrLensViewport');
 const imgWrapper   = document.getElementById('ocrImageWrapper');
 const overlayLayer = document.getElementById('ocrOverlayLayer');
 const zoomResetBtn = document.getElementById('btnZoomReset');
@@ -640,9 +697,42 @@ function applyZoom(val) {
     imgWrapper.style.width = currentZoom + '%';
     zoomResetBtn.textContent = currentZoom + '%';
 }
-document.getElementById('btnZoomIn').addEventListener('click', () => applyZoom(currentZoom + 30));
-document.getElementById('btnZoomOut').addEventListener('click', () => applyZoom(currentZoom - 30));
-zoomResetBtn.addEventListener('click', () => applyZoom(100));
+document.getElementById('btnZoomIn').addEventListener('click', () => applyZoom(currentZoom + 50));
+document.getElementById('btnZoomOut').addEventListener('click', () => applyZoom(currentZoom - 50));
+zoomResetBtn.addEventListener('click', () => applyZoom(currentZoom < 300 ? 300 : 100));
+
+// Scroll biasa = geser atas/bawah/kiri/kanan; Pinch-to-zoom touchpad (ctrlKey) = zoom
+lensViewport?.addEventListener('wheel', function(e) {
+    if (imgWrapper.style.display === 'none' || !e.ctrlKey) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 20 : -20;
+    applyZoom(currentZoom + delta);
+}, { passive: false });
+
+// Geser gambar (Pan) saat Zoom > 100% menggunakan Shift + Klik Kiri atau Klik Tengah
+let isLensPanning = false, lensPanStartX = 0, lensPanStartY = 0, lensPanScrollL = 0, lensPanScrollT = 0;
+lensViewport?.addEventListener('mousedown', function(e) {
+    if (currentZoom <= 100) return;
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+        e.preventDefault();
+        isLensPanning = true;
+        lensPanStartX = e.clientX;
+        lensPanStartY = e.clientY;
+        lensPanScrollL = lensViewport.scrollLeft;
+        lensPanScrollT = lensViewport.scrollTop;
+        lensViewport.classList.add('is-panning');
+    }
+});
+document.addEventListener('mousemove', function(e) {
+    if (!isLensPanning || !lensViewport) return;
+    lensViewport.scrollLeft = lensPanScrollL - (e.clientX - lensPanStartX);
+    lensViewport.scrollTop  = lensPanScrollT - (e.clientY - lensPanStartY);
+});
+document.addEventListener('mouseup', function() {
+    if (!isLensPanning) return;
+    isLensPanning = false;
+    lensViewport?.classList.remove('is-panning');
+});
 document.getElementById('btnToggleBoxes').addEventListener('click', function() {
     overlayLayer.classList.toggle('hide-boxes');
     this.classList.toggle('active');
@@ -838,7 +928,7 @@ function collectSelectedBoxText() {
 let isDraggingBox = false, dragStartX = 0, dragStartY = 0;
 
 overlayLayer.addEventListener('mousedown', function(e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.shiftKey) return;
     const dragRect = document.getElementById('ocrDragRect');
     if (!dragRect) return;
 
@@ -1550,6 +1640,155 @@ let suggestDebounce = null;
             }
         }, 250);
     });
+});
+
+// Autocomplete Saran Kata Permanen (Database archives + master_dictionary + localStorage)
+const OCR_AC_DB = <?= json_encode($ocrAcPools, JSON_UNESCAPED_UNICODE); ?>;
+const OCR_AC_STORAGE_KEYS = {
+    pengarang: 'aksara_ocr_ac_pengarang',
+    penerbit:  'aksara_ocr_ac_penerbit'
+};
+const OCR_AC_POOLS = { pengarang: [], penerbit: [] };
+
+['pengarang', 'penerbit'].forEach(field => {
+    let localItems = [];
+    try {
+        const raw = localStorage.getItem(OCR_AC_STORAGE_KEYS[field]);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) localItems = parsed;
+    } catch (e) {}
+
+    const seen = new Set();
+    [...localItems, ...(OCR_AC_DB[field] || [])].forEach(it => {
+        const clean = String(it || '').trim().replace(/\s+/g, ' ');
+        const low = clean.toLowerCase();
+        if (clean.length >= 3 && clean !== '-' && !seen.has(low)) {
+            seen.add(low);
+            OCR_AC_POOLS[field].push(clean);
+        }
+    });
+});
+
+function rememberOcrAcValue(field, val) {
+    const clean = String(val || '').trim().replace(/\s+/g, ' ');
+    if (clean.length < 3 || clean === '-' || !OCR_AC_POOLS[field]) return;
+    const low = clean.toLowerCase();
+    if (!OCR_AC_POOLS[field].some(it => it.toLowerCase() === low)) {
+        OCR_AC_POOLS[field].unshift(clean);
+    }
+    try {
+        const key = OCR_AC_STORAGE_KEYS[field];
+        const raw = localStorage.getItem(key);
+        const arr = raw ? JSON.parse(raw) : [];
+        const list = Array.isArray(arr) ? arr : [];
+        if (!list.some(it => String(it).toLowerCase() === low)) {
+            list.unshift(clean);
+            if (list.length > 400) list.length = 400;
+            localStorage.setItem(key, JSON.stringify(list));
+        }
+    } catch (e) {}
+}
+
+function attachOcrAutocomplete(inputId, boxId, field) {
+    const inp = document.getElementById(inputId);
+    const box = document.getElementById(boxId);
+    if (!inp || !box) return;
+
+    let matches = [];
+    let activeIdx = -1;
+
+    function hide() {
+        matches = [];
+        activeIdx = -1;
+        box.classList.add('d-none');
+        box.innerHTML = '';
+    }
+
+    function apply(idx) {
+        if (idx < 0 || idx >= matches.length) return;
+        inp.value = matches[idx];
+        hide();
+        if (field === 'pengarang') updateAutoDdcAndCall();
+        inp.focus();
+    }
+
+    function highlight() {
+        box.querySelectorAll('.ocr-ac-item').forEach((el, i) => {
+            const isAct = i === activeIdx;
+            el.classList.toggle('active', isAct);
+            const hint = el.querySelector('.ocr-ac-hint');
+            if (hint) hint.textContent = isAct ? 'Tab' : '';
+            if (isAct) el.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    function render(query) {
+        const q = String(query || '').trim().toLowerCase();
+        if (q.length < 2) { hide(); return; }
+
+        const starts = [], contains = [];
+        for (const item of OCR_AC_POOLS[field]) {
+            const low = item.toLowerCase();
+            if (low === q) continue;
+            if (low.startsWith(q)) starts.push(item);
+            else if (low.includes(q)) contains.push(item);
+        }
+        matches = starts.concat(contains).slice(0, 8);
+        if (!matches.length) { hide(); return; }
+
+        activeIdx = 0;
+        box.innerHTML = '';
+        matches.forEach((txt, idx) => {
+            const row = document.createElement('div');
+            row.className = 'ocr-ac-item' + (idx === 0 ? ' active' : '');
+            const spTxt = document.createElement('span');
+            spTxt.className = 'text-truncate';
+            spTxt.textContent = txt;
+            const spHint = document.createElement('span');
+            spHint.className = 'ocr-ac-hint small text-muted flex-shrink-0';
+            spHint.style.fontSize = '0.7rem';
+            spHint.textContent = idx === 0 ? 'Tab' : '';
+            row.appendChild(spTxt);
+            row.appendChild(spHint);
+            row.addEventListener('mousedown', ev => { ev.preventDefault(); apply(idx); });
+            box.appendChild(row);
+        });
+        box.classList.remove('d-none');
+    }
+
+    inp.addEventListener('input', () => render(inp.value));
+    inp.addEventListener('keydown', e => {
+        if (!matches.length) return;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            activeIdx = (activeIdx + 1) % matches.length;
+            highlight();
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            activeIdx = (activeIdx - 1 + matches.length) % matches.length;
+            highlight();
+        } else if (e.key === 'Tab' || e.key === 'Enter') {
+            e.preventDefault();
+            apply(activeIdx >= 0 ? activeIdx : 0);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            hide();
+        }
+    });
+    inp.addEventListener('blur', () => setTimeout(hide, 120));
+}
+
+attachOcrAutocomplete('input_pengarang', 'ac_pengarang', 'pengarang');
+attachOcrAutocomplete('input_penerbit', 'ac_penerbit', 'penerbit');
+
+// Simpan otomatis Pengarang & Penerbit baru ke memori saran saat klik Simpan
+document.getElementById('formSimpanArsip')?.addEventListener('submit', function() {
+    rememberOcrAcValue('pengarang', document.getElementById('input_pengarang')?.value);
+    rememberOcrAcValue('penerbit', document.getElementById('input_penerbit')?.value);
+});
+document.getElementById('btnSaveNext')?.addEventListener('click', function() {
+    rememberOcrAcValue('pengarang', document.getElementById('input_pengarang')?.value);
+    rememberOcrAcValue('penerbit', document.getElementById('input_penerbit')?.value);
 });
 </script>
 

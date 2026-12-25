@@ -641,6 +641,27 @@ if ($action === 'assign_cover_photo' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    // Normalisasi orientasi EXIF JPEG agar piksel gambar & koordinat OCR selalu tegak seragam
+    if ($mime === 'image/jpeg' && function_exists('exif_read_data') && function_exists('imagecreatefromstring')) {
+        $exif = @exif_read_data($_FILES['cover_photo']['tmp_name']);
+        $ori  = (int)($exif['Orientation'] ?? 1);
+        if (in_array($ori, [3, 6, 8], true)) {
+            $srcImg = @imagecreatefromstring($rawBytes);
+            if ($srcImg !== false) {
+                $angle  = ($ori === 6) ? -90 : (($ori === 8) ? 90 : 180);
+                $rotImg = @imagerotate($srcImg, $angle, 0);
+                imagedestroy($srcImg);
+                if ($rotImg !== false) {
+                    ob_start();
+                    imagejpeg($rotImg, null, 92);
+                    $rawBytes = ob_get_clean();
+                    imagedestroy($rotImg);
+                    $imgInfo = @getimagesizefromstring($rawBytes);
+                }
+            }
+        }
+    }
+
     $stmtBook = $pdo->prepare("SELECT id, title FROM archives WHERE id = ?");
     $stmtBook->execute([$archiveId]);
     $book = $stmtBook->fetch();
